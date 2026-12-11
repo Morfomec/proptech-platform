@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import tenancyService, { type ManagedTenanciesParams } from '../services/tenancy.service'
 import type {
   ActivateTenancyPayload,
+  AgreementPreviewPayload,
   CreateTenancyPayload,
   EndTenancyPayload,
   TenancyStatus,
@@ -139,6 +140,13 @@ export function useEndTenancy() {
     onSuccess: (_response, variables) => {
       invalidateTenancyRelatedQueries(queryClient, variables.tenancyId)
     },
+  })
+}
+
+export function usePreviewTenancyAgreement() {
+  return useMutation({
+    mutationFn: (payload: AgreementPreviewPayload) =>
+      tenancyService.previewAgreement(payload),
   })
 }
 

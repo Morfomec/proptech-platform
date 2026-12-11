@@ -1,0 +1,79 @@
+<div class="rental-agreement-preview">
+  <header class="agreement-header">
+    <h1>Rental Agreement Proposal (Version {{ snapshot.version }})</h1>
+    <p class="agreement-subtitle">
+      Jurisdiction: {{ snapshot.agreement_details.jurisdiction|default:"Not specified" }}
+    </p>
+  </header>
+
+  {% if snapshot.missing_fields %}
+  <div class="agreement-missing-notice">
+    <strong>Missing optional details:</strong> {{ snapshot.missing_fields|join:", " }}
+  </div>
+  {% endif %}
+
+  <section class="agreement-section">
+    <h2>1. Parties</h2>
+    <p>
+      <strong>Owner (Lessor):</strong> {{ snapshot.owner.full_name }} ({{ snapshot.owner.email }}{% if snapshot.owner.phone_number %}, {{ snapshot.owner.phone_number }}{% endif %})<br />
+      <strong>Residential Address:</strong> {{ snapshot.agreement_details.owner_address|default:"Not provided" }}
+    </p>
+    <p>
+      <strong>Tenant (Lessee):</strong> {{ snapshot.tenant.full_name }} ({{ snapshot.tenant.email }}{% if snapshot.tenant.phone_number %}, {{ snapshot.tenant.phone_number }}{% endif %})<br />
+      <strong>Residential Address:</strong> {{ snapshot.agreement_details.tenant_address|default:"Not provided" }}
+    </p>
+  </section>
+
+  <section class="agreement-section">
+    <h2>2. Property Details</h2>
+    <p>
+      <strong>Property:</strong> {{ snapshot.property.title }} ({{ snapshot.property.category }} / {{ snapshot.property.property_type }})<br />
+      <strong>Address:</strong> {{ snapshot.property.full_address }}
+    </p>
+    {% if snapshot.property.specs_summary %}
+    <p><strong>Specifications:</strong> {{ snapshot.property.specs_summary }}</p>
+    {% endif %}
+  </section>
+
+  <section class="agreement-section">
+    <h2>3. Financial &amp; Lease Terms</h2>
+    <ul>
+      <li><strong>Monthly Rent:</strong> INR {{ snapshot.terms.monthly_rent }} (due on day {{ snapshot.terms.rent_due_day }} of each month)</li>
+      <li><strong>Security Deposit:</strong> INR {{ snapshot.terms.security_deposit }}</li>
+      <li><strong>Lease Start Date:</strong> {{ snapshot.terms.start_date }}</li>
+      <li><strong>Lease End Date:</strong> {{ snapshot.terms.end_date|default:"Open-ended (month-to-month)" }}</li>
+      <li><strong>Notice Period:</strong> {% if snapshot.agreement_details.notice_period_days != None %}{{ snapshot.agreement_details.notice_period_days }} days{% else %}Not specified{% endif %}</li>
+      {% if snapshot.agreement_details.lock_in_months != None %}
+      <li><strong>Lock-in Period:</strong> {{ snapshot.agreement_details.lock_in_months }} months</li>
+      {% endif %}
+      {% if snapshot.agreement_details.late_fee_terms %}
+      <li><strong>Late Payment Terms:</strong> {{ snapshot.agreement_details.late_fee_terms }}</li>
+      {% endif %}
+      {% if snapshot.agreement_details.maintenance_terms %}
+      <li><strong>Maintenance Responsibilities:</strong> {{ snapshot.agreement_details.maintenance_terms }}</li>
+      {% endif %}
+      {% if snapshot.agreement_details.utility_responsibility %}
+      <li><strong>Utilities Responsibility:</strong> {{ snapshot.agreement_details.utility_responsibility }}</li>
+      {% endif %}
+    </ul>
+    {% if snapshot.terms.notes %}
+    <p><strong>Proposal Notes:</strong> {{ snapshot.terms.notes }}</p>
+    {% endif %}
+  </section>
+
+  {% if snapshot.agreement_details.additional_clauses %}
+  <section class="agreement-section">
+    <h2>4. Additional Clauses</h2>
+    <ol>
+      {% for clause in snapshot.agreement_details.additional_clauses %}
+      <li><strong>{{ clause.title }}:</strong> {{ clause.body }}</li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  <footer class="agreement-disclaimer">
+    <p>{{ snapshot.electronic_acceptance_notice }}</p>
+  </footer>
+</div>
+

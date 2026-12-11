@@ -29,6 +29,7 @@ from .tenancy_service import (
     cancel_tenancy,
     end_tenancy,
     get_tenancy_settlement_preview,
+    preview_tenancy_agreement,
 )
 
 __all__ = [

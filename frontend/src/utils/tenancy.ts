@@ -1,5 +1,10 @@
 import type { BadgeVariant } from '../components/ui/badge'
-import type { TenancyListItem, TenancyStatus } from '../types/leasing'
+import type {
+  AgreementClause,
+  AgreementDetailsPayload,
+  TenancyListItem,
+  TenancyStatus,
+} from '../types/leasing'
 
 export interface TenancyStatusMeta {
   label: string
@@ -178,5 +183,107 @@ export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
   income_proof: 'Income Proof',
   property_document: 'Property Document',
   other: 'Document',
+}
+
+export interface AgreementDetailsFormState {
+  ownerAddress: string
+  tenantAddress: string
+  noticePeriodDays: string
+  lockInMonths: string
+  lateFeeTerms: string
+  maintenanceTerms: string
+  utilityResponsibility: string
+  jurisdiction: string
+  additionalClauses: AgreementClause[]
+}
+
+export function createEmptyAgreementDetailsState(): AgreementDetailsFormState {
+  return {
+    ownerAddress: '',
+    tenantAddress: '',
+    noticePeriodDays: '',
+    lockInMonths: '',
+    lateFeeTerms: '',
+    maintenanceTerms: '',
+    utilityResponsibility: '',
+    jurisdiction: '',
+    additionalClauses: [],
+  }
+}
+
+export function fromAgreementDetailsPayload(
+  details?: AgreementDetailsPayload | null
+): AgreementDetailsFormState {
+  if (!details) return createEmptyAgreementDetailsState()
+  return {
+    ownerAddress: details.owner_address ?? '',
+    tenantAddress: details.tenant_address ?? '',
+    noticePeriodDays:
+      details.notice_period_days !== null && details.notice_period_days !== undefined
+        ? String(details.notice_period_days)
+        : '',
+    lockInMonths:
+      details.lock_in_months !== null && details.lock_in_months !== undefined
+        ? String(details.lock_in_months)
+        : '',
+    lateFeeTerms: details.late_fee_terms ?? '',
+    maintenanceTerms: details.maintenance_terms ?? '',
+    utilityResponsibility: details.utility_responsibility ?? '',
+    jurisdiction: details.jurisdiction ?? '',
+    additionalClauses: (details.additional_clauses ?? []).map((c) => ({
+      title: c.title ?? '',
+      body: c.body ?? '',
+    })),
+  }
+}
+
+export function validateAgreementDetailsForm(
+  state: AgreementDetailsFormState
+): string | null {
+  if (state.noticePeriodDays.trim()) {
+    const n = Number(state.noticePeriodDays)
+    if (!Number.isInteger(n) || n < 0 || n > 365) {
+      return 'Notice period must be a whole number between 0 and 365 days.'
+    }
+  }
+  if (state.lockInMonths.trim()) {
+    const m = Number(state.lockInMonths)
+    if (!Number.isInteger(m) || m < 0 || m > 120) {
+      return 'Lock-in period must be a whole number between 0 and 120 months.'
+    }
+  }
+  for (let i = 0; i < state.additionalClauses.length; i += 1) {
+    const clause = state.additionalClauses[i]
+    const hasTitle = Boolean(clause.title.trim())
+    const hasBody = Boolean(clause.body.trim())
+    if (hasTitle !== hasBody) {
+      return `Additional clause #${i + 1} must include both a title and description.`
+    }
+  }
+  return null
+}
+
+export function toAgreementDetailsPayload(
+  state: AgreementDetailsFormState
+): AgreementDetailsPayload {
+  const cleanedClauses = state.additionalClauses
+    .map((c) => ({ title: c.title.trim(), body: c.body.trim() }))
+    .filter((c) => c.title && c.body)
+
+  return {
+    owner_address: state.ownerAddress.trim() || null,
+    tenant_address: state.tenantAddress.trim() || null,
+    notice_period_days: state.noticePeriodDays.trim()
+      ? Number(state.noticePeriodDays)
+      : null,
+    lock_in_months: state.lockInMonths.trim()
+      ? Number(state.lockInMonths)
+      : null,
+    late_fee_terms: state.lateFeeTerms.trim() || null,
+    maintenance_terms: state.maintenanceTerms.trim() || null,
+    utility_responsibility: state.utilityResponsibility.trim() || null,
+    jurisdiction: state.jurisdiction.trim() || null,
+    additional_clauses: cleanedClauses,
+  }
 }
 

@@ -4,7 +4,6 @@ import { useOwnerApplicationDetail } from '../../hooks/useOwnerApplications'
 import { useOwnerListings } from '../../hooks/useOwnerListings'
 import { Alert, Badge, Button, Skeleton } from '../../components/ui'
 import { ApplicationReviewModal } from '../../components/owner/ApplicationReviewModal'
-import { CreateTenancyModal } from '../../components/owner/CreateTenancyModal'
 import {
   formatDateTime,
   formatINR,
@@ -24,7 +23,6 @@ export const OwnerApplicationDetailPage: React.FC = () => {
 
   const [reviewStatusTarget, setReviewStatusTarget] =
     useState<OwnerReviewApplicationStatus | null>(null)
-  const [createTenancyOpen, setCreateTenancyOpen] = useState(false)
 
   const {
     data: applicationResponse,
@@ -300,7 +298,11 @@ export const OwnerApplicationDetailPage: React.FC = () => {
                       type="button"
                       variant="primary"
                       size="md"
-                      onClick={() => setCreateTenancyOpen(true)}
+                      onClick={() =>
+                        navigate(`/app/owner/applications/${application.id}/create-tenancy`, {
+                          state: { application, listing: matchedListing },
+                        })
+                      }
                     >
                       Create Tenancy
                     </Button>
@@ -370,16 +372,6 @@ export const OwnerApplicationDetailPage: React.FC = () => {
         application={application}
         targetStatus={reviewStatusTarget}
         onClose={() => setReviewStatusTarget(null)}
-      />
-
-      {/* Create Tenancy Modal */}
-      <CreateTenancyModal
-        key={`create-tenancy-${application.id}-${createTenancyOpen ? 'open' : 'closed'}`}
-        open={createTenancyOpen}
-        application={application}
-        listing={matchedListing}
-        onClose={() => setCreateTenancyOpen(false)}
-        onCreated={(tenancyId) => navigate(`/app/owner/tenancies/${tenancyId}`)}
       />
     </div>
   )
