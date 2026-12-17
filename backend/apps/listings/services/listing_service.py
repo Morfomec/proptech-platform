@@ -1,5 +1,6 @@
 from typing import Any, Dict, Optional
 
+from django.apps import apps
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
@@ -68,6 +69,12 @@ def _verify_listing_ownership(owner, listing_instance: Listing) -> None:
         raise ListingOwnershipError(
             {"listing": "You do not have permission to perform operations on this listing."}
         )
+
+
+def _has_active_tenancy(property_id) -> bool:
+    """Check via the authoritative Tenancy model whether the property has an active tenancy."""
+    Tenancy = apps.get_model("leasing", "Tenancy")
+    return Tenancy.objects.filter(property_id=property_id, status="active").exists()
 
 
 def _prepare_property_for_publication(property_instance: Property) -> bool:
@@ -251,10 +258,6 @@ def publish_listing(
     locked_property = Property.objects.select_for_update().get(pk=listing_instance.property_id)
     listing = Listing.objects.select_for_update().get(pk=listing_instance.pk)
 
-    # Idempotent if already published
-    if listing.status == ListingStatus.PUBLISHED:
-        return listing
-
     # Reopening closed listings directly is prohibited
     if listing.status == ListingStatus.CLOSED:
         raise ListingStateError(
@@ -265,6 +268,20 @@ def publish_listing(
                 )
             }
         )
+
+    # Reject publication if an active tenancy exists, even if property.status is out of sync
+    if _has_active_tenancy(locked_property.pk):
+        raise ListingStateError(
+            {
+                "property": (
+                    "Cannot publish listing while the property has an active tenancy."
+                )
+            }
+        )
+
+    # Idempotent if already published
+    if listing.status == ListingStatus.PUBLISHED:
+        return listing
 
     # Verify that the associated property has at least one uploaded image before publishing
     if not locked_property.images.exists():
@@ -427,7 +444,14 @@ def submit_listing_for_approval(
             }
         )
 
-    if locked_property.status not in [PropertyStatus.DRAFT, PropertyStatus.AVAILABLE]:
+    is_previously_approved_edit = (
+        listing.reviewed_at is not None or listing.published_at is not None
+    )
+    allowed_property_statuses = [PropertyStatus.DRAFT, PropertyStatus.AVAILABLE]
+    if is_previously_approved_edit:
+        allowed_property_statuses.append(PropertyStatus.OCCUPIED)
+
+    if locked_property.status not in allowed_property_statuses:
         raise ListingStateError(
             {
                 "property": (
@@ -508,8 +532,6 @@ def approve_listing(
             {"property": "Another active listing is already published for this property."}
         )
 
-    should_promote_property = _prepare_property_for_publication(locked_property)
-
     if not locked_property.images.exists():
         raise PropertyImageRequiredError(
             {
@@ -518,6 +540,36 @@ def approve_listing(
                 )
             }
         )
+
+    is_occupied = _has_active_tenancy(locked_property.pk) or locked_property.status == PropertyStatus.OCCUPIED
+
+    if is_occupied:
+        # Approve the listing edits without publishing or altering occupied property availability
+        listing.review_status = ReviewStatus.APPROVED
+        listing.status = ListingStatus.PAUSED
+        listing.reviewed_by = admin_user
+        listing.reviewed_at = timezone.now()
+        listing.rejection_reason = None
+
+        listing.full_clean()
+        listing.save()
+
+        owner = listing.owner
+        if owner:
+            create_notification(
+                user=owner,
+                notification_type=NotificationType.LISTING_APPROVED,
+                title=f"Listing Approved: {listing.title}",
+                message=(
+                    f"Your listing for '{locked_property.title}' has been approved by the platform "
+                    "administration and remains paused while the property has an active tenancy."
+                ),
+                related_object_type=RelatedObjectType.LISTING,
+                related_object_id=listing.id,
+            )
+        return listing
+
+    should_promote_property = _prepare_property_for_publication(locked_property)
 
     listing.review_status = ReviewStatus.APPROVED
     listing.status = ListingStatus.PUBLISHED
@@ -606,14 +658,20 @@ def get_public_listings_queryset(queryset: Optional[QuerySet] = None) -> QuerySe
     - Listing status is 'published' (excludes draft, paused, closed)
     - Review status is 'approved' (excludes draft, pending, rejected)
     - Parent Property status is 'available' (excludes draft, maintenance, inactive, occupied)
+    - Parent Property has no active tenancy
     - Parent Property has at least one uploaded image (publication eligibility)
     """
+    Tenancy = apps.get_model("leasing", "Tenancy")
     base_qs = queryset if queryset is not None else Listing.objects.all()
     has_image_subquery = Exists(
         PropertyImage.objects.filter(property_id=OuterRef("property_id"))
     )
+    active_tenancy_subquery = Exists(
+        Tenancy.objects.filter(property_id=OuterRef("property_id"), status="active")
+    )
     return base_qs.filter(
         has_image_subquery,
+        ~active_tenancy_subquery,
         status=ListingStatus.PUBLISHED,
         review_status=ReviewStatus.APPROVED,
         property__status=PropertyStatus.AVAILABLE,
@@ -638,17 +696,23 @@ def get_visible_listings_for_user(
     if getattr(user, "is_platform_admin", False):
         return base_qs
 
+    Tenancy = apps.get_model("leasing", "Tenancy")
     has_image_subquery = Exists(
         PropertyImage.objects.filter(property_id=OuterRef("property_id"))
     )
+    active_tenancy_subquery = Exists(
+        Tenancy.objects.filter(property_id=OuterRef("property_id"), status="active")
+    )
     return base_qs.annotate(
-        _has_property_image=has_image_subquery
+        _has_property_image=has_image_subquery,
+        _has_active_tenancy=active_tenancy_subquery,
     ).filter(
         Q(
             status=ListingStatus.PUBLISHED,
             review_status=ReviewStatus.APPROVED,
             property__status=PropertyStatus.AVAILABLE,
             _has_property_image=True,
+            _has_active_tenancy=False,
         )
         | Q(property__owner=user)
     )

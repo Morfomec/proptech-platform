@@ -1,3 +1,4 @@
+from django.apps import apps
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db.models import Case, IntegerField, Value, When
@@ -9,8 +10,9 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
 
-from apps.listings.models import Listing, ReviewStatus, SavedProperty
+from apps.listings.models import Listing, ListingStatus, ReviewStatus, SavedProperty
 from apps.listings.services import approve_listing, reject_listing
+from apps.properties.models import PropertyStatus
 
 
 def _format_error_message(exc: Exception) -> str:
@@ -694,6 +696,15 @@ class ListingAdmin(ModelAdmin):
                     rejection_reason=obj.rejection_reason,
                 )
                 return
+            if obj.status == ListingStatus.PUBLISHED:
+                Tenancy = apps.get_model("leasing", "Tenancy")
+                if (
+                    Tenancy.objects.filter(property_id=obj.property_id, status="active").exists()
+                    or obj.property.status == PropertyStatus.OCCUPIED
+                ):
+                    raise ValidationError(
+                        {"status": "Cannot publish a listing while its property has an active tenancy or is occupied."}
+                    )
         super().save_model(request, obj, form, change)
 
 

@@ -282,3 +282,41 @@ class ListingAdminModerationTests(TestCase):
         res = self.client.get(approve_url)
         # Redirected to admin login or forbidden
         self.assertIn(res.status_code, [302, 403])
+
+    def test_admin_save_model_blocks_publishing_or_marking_available_with_active_tenancy(self):
+        from datetime import date
+        from decimal import Decimal
+        from django.contrib.admin.sites import AdminSite
+        from django.core.exceptions import ValidationError
+        from django.test import RequestFactory
+        from apps.leasing.models import Tenancy, TenancyStatus
+        from apps.listings.admin import ListingAdmin
+        from apps.properties.admin import PropertyAdmin
+        from apps.properties.models import Property, PropertyStatus
+
+        Tenancy.objects.create(
+            property=self.property,
+            tenant=self.tenant_user,
+            start_date=date(2026, 1, 1),
+            monthly_rent=Decimal("40000.00"),
+            status=TenancyStatus.ACTIVE,
+        )
+        self.property.status = PropertyStatus.OCCUPIED
+        self.property.save(update_fields=["status"])
+        self.listing.review_status = ReviewStatus.APPROVED
+        self.listing.status = ListingStatus.PAUSED
+        self.listing.save(update_fields=["review_status", "status"])
+
+        factory = RequestFactory()
+        request = factory.post("/")
+        request.user = self.admin_user
+
+        listing_admin = ListingAdmin(Listing, AdminSite())
+        self.listing.status = ListingStatus.PUBLISHED
+        with self.assertRaises(ValidationError):
+            listing_admin.save_model(request, self.listing, form=None, change=True)
+
+        property_admin = PropertyAdmin(Property, AdminSite())
+        self.property.status = PropertyStatus.AVAILABLE
+        with self.assertRaises(ValidationError):
+            property_admin.save_model(request, self.property, form=None, change=True)

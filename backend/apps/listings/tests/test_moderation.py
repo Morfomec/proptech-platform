@@ -592,3 +592,126 @@ class AdminListingModerationTests(TestCase):
         ).first()
         self.assertIsNotNone(notif_rejected)
         self.assertIn("Rent is too high", notif_rejected.message)
+
+    # ------------------------------------------------------------
+    # 16. Occupied / active tenancy listing approval & visibility
+    # ------------------------------------------------------------
+    def _create_active_tenancy_for_property(self, prop):
+        from datetime import date
+        from apps.leasing.models import Tenancy, TenancyStatus
+
+        return Tenancy.objects.create(
+            property=prop,
+            tenant=self.tenant,
+            start_date=date(2026, 1, 1),
+            monthly_rent=Decimal("30000.00"),
+            status=TenancyStatus.ACTIVE,
+        )
+
+    def test_16_approve_listing_during_active_tenancy_keeps_paused_and_hidden(self):
+        """
+        Owner edits an approved/paused listing while an active tenancy exists, submits for review,
+        and admin approves it: review_status becomes approved, status stays paused, and it is NOT public.
+        """
+        listing = create_listing(
+            owner=self.owner,
+            property_instance=self.property,
+            validated_data={"title": "Occupied Flat", "monthly_rent": Decimal("30000.00")},
+        )
+        submit_listing_for_approval(owner=self.owner, listing_instance=listing)
+        approve_listing(admin_user=self.admin, listing_instance=listing)
+
+        # Simulate tenancy activation pausing listing and marking property occupied
+        self._create_active_tenancy_for_property(self.property)
+        listing.status = ListingStatus.PAUSED
+        listing.save(update_fields=["status"])
+        self.property.status = PropertyStatus.OCCUPIED
+        self.property.save(update_fields=["status"])
+
+        # Owner edits listing and submits for review
+        updated = update_listing(
+            owner=self.owner,
+            listing_instance=listing,
+            validated_data={"title": "Occupied Flat Updated"},
+        )
+        self.assertEqual(updated.review_status, ReviewStatus.DRAFT)
+        submitted = submit_listing_for_approval(owner=self.owner, listing_instance=updated)
+        self.assertEqual(submitted.review_status, ReviewStatus.PENDING)
+
+        # Admin approves -> approved, but status stays PAUSED and property stays OCCUPIED
+        approved = approve_listing(admin_user=self.admin, listing_instance=submitted)
+        self.assertEqual(approved.review_status, ReviewStatus.APPROVED)
+        self.assertEqual(approved.status, ListingStatus.PAUSED)
+        self.property.refresh_from_db()
+        self.assertEqual(self.property.status, PropertyStatus.OCCUPIED)
+
+        # Public queryset & API must exclude it
+        self.assertFalse(get_public_listings_queryset().filter(pk=approved.pk).exists())
+        pub_res = self.client.get(reverse("listings:listing-list"))
+        self.assertEqual(pub_res.status_code, status.HTTP_200_OK)
+        self.assertNotIn(str(approved.id), [item["id"] for item in pub_res.data["results"]])
+
+        # Notification reflects paused state
+        notif = Notification.objects.filter(
+            user=self.owner,
+            notification_type=NotificationType.LISTING_APPROVED,
+        ).order_by("-created_at").first()
+        self.assertIn("paused", notif.message.lower())
+
+    def test_17_active_tenancy_protection_holds_even_if_property_status_is_available(self):
+        """
+        Even if property.status is out-of-sync as AVAILABLE, active tenancy blocks publish_listing,
+        keeps approve_listing paused, and excludes from public discovery.
+        """
+        listing = create_listing(
+            owner=self.owner,
+            property_instance=self.property,
+            validated_data={"title": "Desynced Flat", "monthly_rent": Decimal("32000.00")},
+        )
+        submit_listing_for_approval(owner=self.owner, listing_instance=listing)
+        self.property.status = PropertyStatus.AVAILABLE
+        self.property.save(update_fields=["status"])
+        self._create_active_tenancy_for_property(self.property)
+
+        approved = approve_listing(admin_user=self.admin, listing_instance=listing)
+        self.assertEqual(approved.review_status, ReviewStatus.APPROVED)
+        self.assertEqual(approved.status, ListingStatus.PAUSED)
+
+        with self.assertRaises(ListingStateError):
+            publish_listing(owner=self.owner, listing_instance=approved)
+
+        # Even if listing were somehow marked PUBLISHED with property.status=AVAILABLE, public queryset excludes it
+        Listing.objects.filter(pk=approved.pk).update(status=ListingStatus.PUBLISHED)
+        self.assertFalse(get_public_listings_queryset().filter(pk=approved.pk).exists())
+        pub_res = self.client.get(reverse("listings:listing-list"))
+        self.assertNotIn(str(approved.id), [item["id"] for item in pub_res.data["results"]])
+
+    def test_18_ending_tenancy_leaves_listing_paused_until_owner_publishes(self):
+        """Ending an active tenancy restores property availability but keeps approved listing paused."""
+        from datetime import date
+        from apps.leasing.services.tenancy_service import end_tenancy
+
+        listing = create_listing(
+            owner=self.owner,
+            property_instance=self.property,
+            validated_data={"title": "Post-Tenancy Flat", "monthly_rent": Decimal("35000.00")},
+        )
+        submit_listing_for_approval(owner=self.owner, listing_instance=listing)
+        approved = approve_listing(admin_user=self.admin, listing_instance=listing)
+
+        tenancy = self._create_active_tenancy_for_property(self.property)
+        self.property.status = PropertyStatus.OCCUPIED
+        self.property.save(update_fields=["status"])
+        approved.status = ListingStatus.PAUSED
+        approved.save(update_fields=["status"])
+
+        end_tenancy(owner=self.owner, tenancy_id=tenancy.id, move_out_date=date(2026, 2, 1))
+        approved.refresh_from_db()
+        self.property.refresh_from_db()
+        self.assertEqual(self.property.status, PropertyStatus.AVAILABLE)
+        self.assertEqual(approved.status, ListingStatus.PAUSED)
+        self.assertFalse(get_public_listings_queryset().filter(pk=approved.pk).exists())
+
+        published = publish_listing(owner=self.owner, listing_instance=approved)
+        self.assertEqual(published.status, ListingStatus.PUBLISHED)
+        self.assertTrue(get_public_listings_queryset().filter(pk=published.pk).exists())

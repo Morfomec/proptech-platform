@@ -1,11 +1,13 @@
+from django.apps import apps
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 
 from apps.core.admin import SerialNumberAdminMixin
-from .models import Amenity, Property, PropertyAmenity, PropertyImage
+from .models import Amenity, Property, PropertyAmenity, PropertyImage, PropertyStatus
 
 
 def is_machine_generated_caption(caption: str | None) -> bool:
@@ -157,6 +159,15 @@ class PropertyAdmin(ModelAdmin):
     )
     def show_status(self, obj):
         return (obj.status, obj.get_status_display()) if obj.status else None
+
+    def save_model(self, request, obj, form, change):
+        if change and obj.status == PropertyStatus.AVAILABLE:
+            Tenancy = apps.get_model("leasing", "Tenancy")
+            if Tenancy.objects.filter(property_id=obj.pk, status="active").exists():
+                raise ValidationError(
+                    {"status": "Cannot mark property as available while an active tenancy is ongoing."}
+                )
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(PropertyImage)
