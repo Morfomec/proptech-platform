@@ -87,8 +87,13 @@ export const PropertyDetailPage: React.FC = () => {
   const backPath = navState?.from || navState?.returnTo || '/app/owner/properties'
   const backLabel = navState?.fromLabel || navState?.returnLabel || 'My Properties'
 
-  // Active viewing image state
+  // Active viewing image state (reset when navigating between properties)
   const [activeImageIndex, setActiveImageIndex] = useState(0)
+  const [prevPropertyId, setPrevPropertyId] = useState(propertyId)
+  if (prevPropertyId !== propertyId) {
+    setPrevPropertyId(propertyId)
+    setActiveImageIndex(0)
+  }
 
   // Delete Property Dialog State
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
