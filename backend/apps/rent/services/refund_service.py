@@ -4,6 +4,7 @@ from typing import Optional
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.core.permissions import _matches_user
@@ -343,7 +344,11 @@ def list_payment_refunds(*, user, payment_id) -> QuerySet[PaymentRefund]:
         raise RefundError(f"Payment with ID '{payment_id}' does not exist.")
 
     _verify_user_can_view_refunds(user=user, payment=payment)
-    return PaymentRefund.objects.filter(payment=payment).select_related("created_by").order_by("-created_at")
+    return (
+        PaymentRefund.objects.filter(payment=payment)
+        .select_related("created_by")
+        .order_by(Coalesce("processed_at", "created_at").desc(), "-created_at", "-id")
+    )
 
 
 def list_user_refunds(*, user, role: Optional[str] = None, payment_id=None, status=None) -> QuerySet[PaymentRefund]:
@@ -386,7 +391,11 @@ def list_user_refunds(*, user, role: Optional[str] = None, payment_id=None, stat
     if status:
         qs = qs.filter(status=status)
 
-    return qs.prefetch_related("allocation_reversals").order_by("-created_at")
+    return qs.prefetch_related("allocation_reversals").order_by(
+        Coalesce("processed_at", "created_at").desc(),
+        "-created_at",
+        "-id",
+    )
 
 
 

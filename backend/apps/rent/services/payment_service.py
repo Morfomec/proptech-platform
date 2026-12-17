@@ -4,6 +4,7 @@ from typing import Optional
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.core.permissions import _matches_user
@@ -133,7 +134,7 @@ def list_tenancy_payments(*, user, tenancy_id) -> QuerySet[Payment]:
         Payment.objects.filter(tenancy=tenancy)
         .select_related("tenancy", "tenancy__property", "tenancy__tenant")
         .prefetch_related("allocations", "allocations__rent_charge")
-        .order_by("-created_at")
+        .order_by(Coalesce("paid_at", "created_at").desc(), "-created_at", "-id")
     )
 
 
@@ -149,7 +150,7 @@ def list_user_payments(*, user, role: Optional[str] = None) -> QuerySet[Payment]
             Payment.objects.all()
             .select_related("tenancy", "tenancy__property", "tenancy__tenant")
             .prefetch_related("allocations", "allocations__rent_charge")
-            .order_by("-created_at")
+            .order_by(Coalesce("paid_at", "created_at").desc(), "-created_at", "-id")
         )
 
     from django.db.models import Q
@@ -170,7 +171,7 @@ def list_user_payments(*, user, role: Optional[str] = None) -> QuerySet[Payment]
     return (
         base_qs.select_related("tenancy", "tenancy__property", "tenancy__tenant")
         .prefetch_related("allocations", "allocations__rent_charge")
-        .order_by("-created_at")
+        .order_by(Coalesce("paid_at", "created_at").desc(), "-created_at", "-id")
     )
 
 

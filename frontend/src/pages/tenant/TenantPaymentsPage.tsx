@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   useMyTenancies,
   useTenantPayments,
+  useTenantRefunds,
   useTenantRentCharges,
   useTenantSecurityDeposits,
 } from '../../hooks/useTenantWorkspace'
@@ -16,7 +17,12 @@ import {
 } from '../../components/ui'
 import { formatDate, formatINR } from '../../utils/application'
 import type { TenancyListItem } from '../../types/leasing'
-import type { PaymentItem, RentChargeItem, SecurityDepositItem } from '../../types/rent'
+import type {
+  PaymentItem,
+  PaymentRefundItem,
+  RentChargeItem,
+  SecurityDepositItem,
+} from '../../types/rent'
 
 type ViewTab = 'history' | 'obligations' | 'deposits' | 'ledger'
 type LedgerFilter = 'all' | 'rent' | 'deposit' | 'payments'
@@ -26,14 +32,17 @@ interface LedgerEntry {
   date: string
   dateRaw: string
   timestamp: number
-  type: 'rent' | 'deposit' | 'payment'
+  createdAtMs: number
+  sortPriority: number
+  type: 'rent' | 'deposit' | 'payment' | 'refund'
   propertyTitle: string
   title: string
   subtitle: string
   charged: number | null
   paid: number | null
+  balanceImpact: number
   balance: number
-  status: 'due' | 'overdue' | 'paid'
+  status: 'due' | 'overdue' | 'paid' | 'pending' | 'failed' | 'cancelled' | 'waived' | 'refunded'
   statusLabel: string
   payment?: PaymentItem
 }
@@ -42,6 +51,27 @@ const PAYMENT_STATUS_META: Record<string, { label: string; variant: BadgeVariant
   completed: { label: 'Completed', variant: 'success' },
   pending: { label: 'Pending', variant: 'warning' },
   failed: { label: 'Failed', variant: 'danger' },
+}
+
+/**
+ * Normalize date-only strings (YYYY-MM-DD) to local midnight so they compare
+ * consistently against timezone-aware ISO timestamps on the same calendar day.
+ */
+function toChronologicalTimestamp(dateValue: string): number {
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue.trim())
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1])
+    const month = Number(dateOnlyMatch[2]) - 1
+    const day = Number(dateOnlyMatch[3])
+    return new Date(year, month, day, 0, 0, 0, 0).getTime()
+  }
+  return new Date(dateValue).getTime()
+}
+
+/** Convert decimal currency value to integer paise for exact running-balance math. */
+function toPaise(value: string | number | null | undefined): number {
+  const num = typeof value === 'number' ? value : parseFloat(value || '0')
+  return Number.isFinite(num) ? Math.round(num * 100) : 0
 }
 
 export const TenantPaymentsPage: React.FC = () => {
@@ -85,8 +115,24 @@ export const TenantPaymentsPage: React.FC = () => {
 
   // 2. Fetch rent charges, payments, and security deposits (scoped to selectedTenancyId if not 'all')
   const queryTenancyParam = selectedTenancyId === 'all' ? undefined : selectedTenancyId
-  const { data: rentChargesData, isLoading: isLoadingCharges } = useTenantRentCharges(queryTenancyParam)
-  const { data: paymentsData, isLoading: isLoadingPayments } = useTenantPayments(queryTenancyParam)
+  const {
+    data: rentChargesData,
+    isLoading: isLoadingCharges,
+    isError: isErrorCharges,
+    refetch: refetchCharges,
+  } = useTenantRentCharges(queryTenancyParam)
+  const {
+    data: paymentsData,
+    isLoading: isLoadingPayments,
+    isError: isErrorPayments,
+    refetch: refetchPayments,
+  } = useTenantPayments(queryTenancyParam)
+  const {
+    data: refundsData,
+    isLoading: isLoadingRefunds,
+    isError: isErrorRefunds,
+    refetch: refetchRefunds,
+  } = useTenantRefunds(queryTenancyParam)
   const { data: depositsData = [], isLoading: isLoadingDeposits } = useTenantSecurityDeposits(queryTenancyParam)
 
   const rawCharges: RentChargeItem[] = useMemo(
@@ -96,6 +142,10 @@ export const TenantPaymentsPage: React.FC = () => {
   const rawPayments: PaymentItem[] = useMemo(
     () => paymentsData?.results ?? [],
     [paymentsData]
+  )
+  const rawRefunds: PaymentRefundItem[] = useMemo(
+    () => refundsData?.results ?? [],
+    [refundsData]
   )
   const rawDeposits: SecurityDepositItem[] = useMemo(
     () => depositsData ?? [],
@@ -110,6 +160,29 @@ export const TenantPaymentsPage: React.FC = () => {
   const payments = useMemo(
     () => rawPayments.filter((p) => !p.tenancy || targetTenancyIds.has(p.tenancy)),
     [rawPayments, targetTenancyIds]
+  )
+  const paymentMap = useMemo(() => {
+    const map = new Map<string, PaymentItem>()
+    for (const p of rawPayments) {
+      map.set(p.id, p)
+    }
+    return map
+  }, [rawPayments])
+  const chargeMap = useMemo(() => {
+    const map = new Map<string, RentChargeItem>()
+    for (const c of rawCharges) {
+      map.set(c.id, c)
+    }
+    return map
+  }, [rawCharges])
+  const refunds = useMemo(
+    () =>
+      rawRefunds.filter((r) => {
+        const origPayment = paymentMap.get(r.payment)
+        if (!origPayment) return selectedTenancyId === 'all'
+        return !origPayment.tenancy || targetTenancyIds.has(origPayment.tenancy)
+      }),
+    [rawRefunds, paymentMap, targetTenancyIds, selectedTenancyId]
   )
   const deposits = useMemo(
     () => rawDeposits.filter((d) => !d.tenancy_id || targetTenancyIds.has(d.tenancy_id)),
@@ -207,13 +280,34 @@ export const TenantPaymentsPage: React.FC = () => {
     const entries: Omit<LedgerEntry, 'balance'>[] = []
     const today = new Date().toISOString().split('T')[0]
 
-    // 1. Rent Charges
+    const resolveChargeStatus = (chg: RentChargeItem): {
+      status: LedgerEntry['status']
+      statusLabel: string
+      hasBalanceImpact: boolean
+    } => {
+      if (chg.status === 'cancelled') {
+        return { status: 'cancelled', statusLabel: 'Cancelled', hasBalanceImpact: false }
+      }
+      if (chg.status === 'waived') {
+        return { status: 'waived', statusLabel: 'Waived', hasBalanceImpact: false }
+      }
+      const outstanding = parseFloat(chg.outstanding_amount || '0')
+      const isPaid = chg.status === 'paid' || outstanding === 0
+      if (isPaid) {
+        return { status: 'paid', statusLabel: 'Paid', hasBalanceImpact: true }
+      }
+      const isOverdue = chg.is_overdue || (outstanding > 0 && chg.due_date && chg.due_date < today)
+      if (isOverdue) {
+        return { status: 'overdue', statusLabel: 'Overdue', hasBalanceImpact: true }
+      }
+      return { status: 'due', statusLabel: 'Due', hasBalanceImpact: true }
+    }
+
+    // 1. Rent & Other Non-Deposit Charges
     for (const chg of charges) {
-      if (chg.charge_type === 'rent') {
-        const isOverdue =
-          chg.is_overdue ||
-          (parseFloat(chg.outstanding_amount || '0') > 0 && chg.due_date && chg.due_date < today)
-        const isPaid = chg.status === 'paid' || parseFloat(chg.outstanding_amount || '0') === 0
+      if (chg.charge_type !== 'security_deposit') {
+        const { status, statusLabel, hasBalanceImpact } = resolveChargeStatus(chg)
+        const amount = parseFloat(chg.amount || '0')
 
         let periodLabel = ''
         if (chg.billing_period_start) {
@@ -222,20 +316,24 @@ export const TenantPaymentsPage: React.FC = () => {
         }
 
         const propTitle = chg.property_title || tenancyMap.get(chg.tenancy)?.property_title || 'Tenancy'
+        const dateRaw = chg.due_date || chg.created_at
 
         entries.push({
           id: `charge-${chg.id}`,
-          date: formatDate(chg.due_date || chg.created_at),
-          dateRaw: chg.due_date || chg.created_at,
-          timestamp: new Date(chg.due_date || chg.created_at).getTime(),
+          date: formatDate(dateRaw),
+          dateRaw,
+          timestamp: toChronologicalTimestamp(dateRaw),
+          createdAtMs: new Date(chg.created_at).getTime(),
+          sortPriority: 0,
           type: 'rent',
           propertyTitle: propTitle,
-          title: 'Rent charge',
+          title: chg.charge_type === 'rent' ? 'Rent charge' : (chg.charge_type_display || 'Charge'),
           subtitle: periodLabel ? `${periodLabel} · ${propTitle}` : propTitle,
-          charged: parseFloat(chg.amount || '0'),
+          charged: amount,
           paid: null,
-          status: isPaid ? 'paid' : isOverdue ? 'overdue' : 'due',
-          statusLabel: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Due',
+          balanceImpact: hasBalanceImpact ? toPaise(amount) : 0,
+          status,
+          statusLabel,
         })
       }
     }
@@ -243,86 +341,163 @@ export const TenantPaymentsPage: React.FC = () => {
     // 2. Deposit Charges
     const depositCharges = charges.filter((c) => c.charge_type === 'security_deposit')
     for (const dep of depositCharges) {
-      const isOverdue =
-        dep.is_overdue ||
-        (parseFloat(dep.outstanding_amount || '0') > 0 && dep.due_date && dep.due_date < today)
-      const isPaid = dep.status === 'paid' || parseFloat(dep.outstanding_amount || '0') === 0
+      const { status, statusLabel, hasBalanceImpact } = resolveChargeStatus(dep)
+      const amount = parseFloat(dep.amount || '0')
       const propTitle = dep.property_title || tenancyMap.get(dep.tenancy)?.property_title || 'Tenancy'
+      const dateRaw = dep.due_date || dep.created_at
 
       entries.push({
         id: `charge-${dep.id}`,
-        date: formatDate(dep.due_date || dep.created_at),
-        dateRaw: dep.due_date || dep.created_at,
-        timestamp: new Date(dep.due_date || dep.created_at).getTime(),
+        date: formatDate(dateRaw),
+        dateRaw,
+        timestamp: toChronologicalTimestamp(dateRaw),
+        createdAtMs: new Date(dep.created_at).getTime(),
+        sortPriority: 0,
         type: 'deposit',
         propertyTitle: propTitle,
         title: 'Security deposit',
         subtitle: `One-time, refundable · ${propTitle}`,
-        charged: parseFloat(dep.amount || '0'),
+        charged: amount,
         paid: null,
-        status: isPaid ? 'paid' : isOverdue ? 'overdue' : 'due',
-        statusLabel: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Due',
+        balanceImpact: hasBalanceImpact ? toPaise(amount) : 0,
+        status,
+        statusLabel,
       })
     }
 
-    // 3. Payments
+    // 3. Payments (pending and failed visible with zero balance impact)
     for (const pmt of payments) {
-      if (pmt.status !== 'failed') {
-        const pmtDate = pmt.paid_at || pmt.created_at
-        const methodDisplay = pmt.payment_method_display || pmt.payment_method.toUpperCase()
-        const refDisplay = pmt.transaction_reference ? ` · ref ${pmt.transaction_reference}` : ''
-        const propTitle = pmt.property_title || tenancyMap.get(pmt.tenancy)?.property_title || 'Tenancy'
+      const pmtDate = pmt.paid_at || pmt.created_at
+      const amount = parseFloat(pmt.amount || '0')
+      const methodDisplay = pmt.payment_method_display || pmt.payment_method.toUpperCase()
+      const refDisplay = pmt.transaction_reference ? ` · ref ${pmt.transaction_reference}` : ''
+      const propTitle = pmt.property_title || tenancyMap.get(pmt.tenancy)?.property_title || 'Tenancy'
 
-        entries.push({
-          id: `payment-${pmt.id}`,
-          date: formatDate(pmtDate),
-          dateRaw: pmtDate,
-          timestamp: new Date(pmtDate).getTime() + 1,
-          type: 'payment',
-          propertyTitle: propTitle,
-          title: 'Payment',
-          subtitle: `${methodDisplay}${refDisplay} · ${propTitle}`,
-          charged: null,
-          paid: parseFloat(pmt.amount || '0'),
-          status: 'paid',
-          statusLabel: 'Paid',
-          payment: pmt,
-        })
-      }
+      const isCompleted = pmt.status === 'completed'
+      const statusMeta = PAYMENT_STATUS_META[pmt.status]
+
+      entries.push({
+        id: `payment-${pmt.id}`,
+        date: formatDate(pmtDate),
+        dateRaw: pmtDate,
+        timestamp: toChronologicalTimestamp(pmtDate),
+        createdAtMs: new Date(pmt.created_at).getTime(),
+        sortPriority: 1,
+        type: 'payment',
+        propertyTitle: propTitle,
+        title: pmt.payment_type === 'security_deposit' ? 'Deposit payment' : 'Payment',
+        subtitle: `${methodDisplay}${refDisplay} · ${propTitle}`,
+        charged: null,
+        paid: amount,
+        balanceImpact: isCompleted ? -toPaise(amount) : 0,
+        status: isCompleted ? 'paid' : pmt.status === 'pending' ? 'pending' : 'failed',
+        statusLabel: statusMeta?.label || pmt.status,
+        payment: pmt,
+      })
     }
 
-    // Sort ascending for balance computation
-    entries.sort((a, b) => a.timestamp - b.timestamp)
+    // 4. Refunds (distinguish rent refunds vs security deposit refunds)
+    for (const r of refunds) {
+      const refDate = r.processed_at || r.created_at
+      const amount = parseFloat(r.amount || '0')
+      const origPayment = paymentMap.get(r.payment)
+      const propTitle =
+        r.property_title ||
+        origPayment?.property_title ||
+        (origPayment ? tenancyMap.get(origPayment.tenancy)?.property_title : undefined) ||
+        'Tenancy'
 
-    let runningBalance = 0
+      // Determine whether reversed allocations belong to deposit or rent
+      let isDepositRefund = origPayment?.payment_type === 'security_deposit'
+      let depositRev = 0
+      let nonDepositRev = 0
+      if (r.allocation_reversals && r.allocation_reversals.length > 0) {
+        for (const rev of r.allocation_reversals) {
+          const revCharge = chargeMap.get(rev.rent_charge)
+          const revAmt = parseFloat(rev.reversed_amount || '0')
+          if (revCharge?.charge_type === 'security_deposit') {
+            depositRev += revAmt
+          } else {
+            nonDepositRev += revAmt
+          }
+        }
+        if (depositRev > 0 && nonDepositRev === 0) {
+          isDepositRefund = true
+        } else if (nonDepositRev > 0) {
+          isDepositRefund = false
+        }
+      }
+
+      const isCompleted = r.status === 'completed'
+      // Deposit refunds do not increase rent/outstanding balance; mixed allocations use only nonDepositRev
+      const balanceImpact =
+        isCompleted && !isDepositRefund
+          ? depositRev > 0 && nonDepositRev > 0
+            ? toPaise(nonDepositRev)
+            : toPaise(amount)
+          : 0
+
+      entries.push({
+        id: `refund-${r.id}`,
+        date: formatDate(refDate),
+        dateRaw: refDate,
+        timestamp: toChronologicalTimestamp(refDate),
+        createdAtMs: new Date(r.created_at).getTime(),
+        sortPriority: 2,
+        type: 'refund',
+        propertyTitle: propTitle,
+        title: isDepositRefund ? 'Security deposit refund' : 'Rent refund',
+        subtitle: `${formatINR(amount)} · ${r.reason || 'Refund'} · ${propTitle}`,
+        charged: isCompleted && !isDepositRefund ? (depositRev > 0 && nonDepositRev > 0 ? nonDepositRev : amount) : null,
+        paid: null,
+        balanceImpact,
+        status: isCompleted ? 'refunded' : r.status === 'pending' ? 'pending' : 'failed',
+        statusLabel: isCompleted ? 'Refunded' : r.status === 'pending' ? 'Pending' : 'Failed',
+      })
+    }
+
+    // Deterministic ascending sort for accurate chronological running-balance calculation
+    entries.sort(
+      (a, b) =>
+        a.timestamp - b.timestamp ||
+        a.createdAtMs - b.createdAtMs ||
+        a.sortPriority - b.sortPriority ||
+        a.id.localeCompare(b.id)
+    )
+
+    let runningBalancePaise = 0
     const result: LedgerEntry[] = []
 
     for (const item of entries) {
-      if (item.charged) {
-        runningBalance += item.charged
-      }
-      if (item.paid) {
-        runningBalance = Math.max(0, runningBalance - item.paid)
-      }
+      runningBalancePaise += item.balanceImpact
       result.push({
         ...item,
-        balance: runningBalance,
+        balance: runningBalancePaise / 100,
       })
     }
 
     return result.reverse()
-  }, [charges, payments, tenancyMap])
+  }, [charges, payments, refunds, paymentMap, chargeMap, tenancyMap])
 
   // Filtered ledger based on ledger sub-filter
   const filteredLedger = useMemo(() => {
     if (ledgerFilter === 'all') return ledgerEntries
     if (ledgerFilter === 'rent') return ledgerEntries.filter((e) => e.type === 'rent')
     if (ledgerFilter === 'deposit') return ledgerEntries.filter((e) => e.type === 'deposit')
-    if (ledgerFilter === 'payments') return ledgerEntries.filter((e) => e.type === 'payment')
+    if (ledgerFilter === 'payments') {
+      return ledgerEntries.filter((e) => e.type === 'payment' || e.type === 'refund')
+    }
     return ledgerEntries
   }, [ledgerEntries, ledgerFilter])
 
-  const isLoading = isLoadingTenancies || isLoadingCharges || isLoadingPayments || isLoadingDeposits
+  const isLoading =
+    isLoadingTenancies || isLoadingCharges || isLoadingPayments || isLoadingRefunds || isLoadingDeposits
+  const hasLedgerError = isErrorCharges || isErrorPayments || isErrorRefunds
+  const handleRetryLedger = () => {
+    void refetchCharges()
+    void refetchPayments()
+    void refetchRefunds()
+  }
   const hasNoTenancies = !isLoadingTenancies && allTenancies.length === 0
   const hasNoActiveTenancy = !isLoadingTenancies && allTenancies.length > 0 && activeTenancies.length === 0
 
@@ -600,6 +775,19 @@ export const TenantPaymentsPage: React.FC = () => {
           </div>
 
           {/* 4. Tab Content */}
+
+          {hasLedgerError && (
+            <Alert variant="error" title="Unable to load complete payment ledger">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  Some rent charges, payments, or refunds could not be retrieved. Please retry to ensure balances are accurate.
+                </span>
+                <Button variant="secondary" size="sm" onClick={handleRetryLedger}>
+                  Retry
+                </Button>
+              </div>
+            </Alert>
+          )}
 
           {/* TAB 1: Payment History */}
           {activeTab === 'history' && (
@@ -979,9 +1167,13 @@ export const TenantPaymentsPage: React.FC = () => {
                                 variant={
                                   entry.status === 'paid'
                                     ? 'success'
-                                    : entry.status === 'overdue'
+                                    : entry.status === 'overdue' || entry.status === 'failed'
                                       ? 'danger'
-                                      : 'warning'
+                                      : entry.status === 'cancelled' ||
+                                          entry.status === 'waived' ||
+                                          entry.status === 'refunded'
+                                        ? 'neutral'
+                                        : 'warning'
                                 }
                                 size="sm"
                               >

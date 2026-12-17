@@ -1,4 +1,6 @@
+from datetime import timedelta
 from decimal import Decimal
+from django.utils import timezone
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
@@ -322,3 +324,55 @@ class OwnerFinancialExperienceTests(APITestCase):
         resp_tx = self.client.get(tx_url)
         results = resp_tx.data["results"] if "results" in resp_tx.data else resp_tx.data["data"]
         self.assertEqual(len(results), 0)
+
+    def test_unified_transactions_chronological_order_and_tie_breaking(self):
+        """Combined payments and refunds sort newest-first by effective date with deterministic ties."""
+        from apps.rent.models import Payment, PaymentRefund
+
+        now = timezone.now()
+        p_old = record_payment(
+            user=self.owner,
+            tenancy_id=self.tenancy.id,
+            amount=Decimal("20000.00"),
+            payment_method="bank_transfer",
+            status=PaymentStatus.COMPLETED,
+            paid_at=now - timedelta(days=4),
+        )
+        p_pending = record_payment(
+            user=self.owner,
+            tenancy_id=self.tenancy.id,
+            amount=Decimal("5000.00"),
+            payment_method="upi",
+            status=PaymentStatus.PENDING,
+            paid_at=now - timedelta(days=2),
+        )
+        ref_mid = create_refund(
+            user=self.owner,
+            payment_id=p_old.id,
+            amount=Decimal("5000.00"),
+            reason="Mid refund",
+            status=PaymentRefundStatus.COMPLETED,
+        )
+        PaymentRefund.objects.filter(pk=ref_mid.id).update(processed_at=now - timedelta(days=2))
+
+        p_newest = record_payment(
+            user=self.owner,
+            tenancy_id=self.tenancy.id,
+            amount=Decimal("10000.00"),
+            payment_method="upi",
+            status=PaymentStatus.COMPLETED,
+            paid_at=now - timedelta(days=1),
+        )
+
+        self.client.force_authenticate(user=self.owner)
+        url = reverse("rent:financial-transactions")
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+        results = resp.data["results"]
+        returned_ids = [item["id"] for item in results]
+        # Newest (-1d), then tie at -2d broken by newer created_at (ref_mid > p_pending), then -4d (p_old)
+        self.assertEqual(
+            returned_ids,
+            [str(p_newest.id), str(ref_mid.id), str(p_pending.id), str(p_old.id)],
+        )
