@@ -401,7 +401,7 @@ def list_user_rent_charges(*, user, role: Optional[str] = None) -> QuerySet[Rent
                 output_field=DecimalField(max_digits=12, decimal_places=2),
             )
         )
-        .order_by("due_date", "created_at")
+        .order_by("due_date", "created_at", "id")
     )
 
 
@@ -745,6 +745,7 @@ def list_user_transactions(
             "payment_method_display": p.get_payment_method_display(),
             "transaction_reference": p.transaction_reference,
             "date": p.paid_at or p.created_at,
+            "_created_at": p.created_at,
             "status": p.status,
             "status_display": p.get_status_display(),
             "notes": p.notes,
@@ -775,13 +776,19 @@ def list_user_transactions(
             "payment_method_display": p.get_payment_method_display(),
             "transaction_reference": r.refund_reference or p.transaction_reference,
             "date": r.processed_at or r.created_at,
+            "_created_at": r.created_at,
             "status": r.status,
             "status_display": r.get_status_display(),
             "notes": r.reason,
             "payment_id": p.id,
         })
 
-    transactions.sort(key=lambda x: x["date"], reverse=True)
+    transactions.sort(
+        key=lambda x: (x["date"], x["_created_at"], str(x["id"])),
+        reverse=True,
+    )
+    for tx in transactions:
+        tx.pop("_created_at", None)
     return transactions
 
 

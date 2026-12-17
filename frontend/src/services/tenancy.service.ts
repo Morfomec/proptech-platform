@@ -2,6 +2,8 @@ import apiClient from '../api/client'
 import type { ApiResponse, PaginatedResponse } from '../types/api'
 import type {
   ActivateTenancyPayload,
+  AgreementPreviewData,
+  AgreementPreviewPayload,
   CreateTenancyPayload,
   EndTenancyPayload,
   RejectTenancyProposalPayload,
@@ -94,6 +96,20 @@ export const tenancyService = {
   ): Promise<ApiResponse<TenancyDetail>> {
     const response = await apiClient.patch<ApiResponse<TenancyDetail>>(
       `/tenancies/${tenancyId}/update-terms/`,
+      payload
+    )
+    return response.data
+  },
+
+  /**
+   * Generates a stateless server-side rental agreement preview before sending or revising a proposal.
+   * Connects to POST /api/v1/tenancies/agreement-preview/.
+   */
+  async previewAgreement(
+    payload: AgreementPreviewPayload
+  ): Promise<ApiResponse<AgreementPreviewData>> {
+    const response = await apiClient.post<ApiResponse<AgreementPreviewData>>(
+      '/tenancies/agreement-preview/',
       payload
     )
     return response.data

@@ -51,6 +51,12 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
   // Gallery Modal & Lightbox state
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [activePhotoIndex, setActivePhotoIndex] = useState(0)
+  const [prevRouteId, setPrevRouteId] = useState(id)
+  if (prevRouteId !== id) {
+    setPrevRouteId(id)
+    setActivePhotoIndex(0)
+    setLightboxOpen(false)
+  }
 
   // Scroll to top on page mount or route change
   useEffect(() => {
@@ -519,7 +525,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
 
                 {/* Supporting Images */}
                 {img2 && (
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className={`grid gap-2.5 sm:gap-3 ${img3 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     <div
                       onClick={() => {
                         const idx = galleryPhotos.indexOf(img2)
@@ -536,34 +542,35 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
                     </div>
 
-                    <div
-                      onClick={() => {
-                        const target = img3 || img2
-                        const idx = galleryPhotos.indexOf(target)
-                        setActivePhotoIndex(idx >= 0 ? idx : (img3 ? 2 : 1))
-                        setLightboxOpen(true)
-                      }}
-                      className="relative h-20 sm:h-24 md:h-28 lg:h-36 rounded-xl overflow-hidden bg-gray-100 cursor-pointer group shadow-2xs"
-                    >
-                      <img
-                        src={getMediaUrl(img3 || img2)}
-                        alt="Property View 3"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      {remainingCount > 0 ? (
-                        <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center group-hover:bg-black/60 transition-colors">
-                          <span className="text-white text-xs sm:text-sm md:text-base font-bold tracking-wide flex items-center gap-1">
-                            +{remainingCount} Photos
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <span className="px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] sm:text-xs font-semibold">
-                            View Gallery
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    {img3 && (
+                      <div
+                        onClick={() => {
+                          const idx = galleryPhotos.indexOf(img3)
+                          setActivePhotoIndex(idx >= 0 ? idx : 2)
+                          setLightboxOpen(true)
+                        }}
+                        className="relative h-20 sm:h-24 md:h-28 lg:h-36 rounded-xl overflow-hidden bg-gray-100 cursor-pointer group shadow-2xs"
+                      >
+                        <img
+                          src={getMediaUrl(img3)}
+                          alt="Property View 3"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        {remainingCount > 0 ? (
+                          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center group-hover:bg-black/60 transition-colors">
+                            <span className="text-white text-xs sm:text-sm md:text-base font-bold tracking-wide flex items-center gap-1">
+                              +{remainingCount} Photos
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] sm:text-xs font-semibold">
+                              View Gallery
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

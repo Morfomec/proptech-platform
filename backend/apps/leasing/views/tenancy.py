@@ -22,6 +22,7 @@ from apps.core.schemas import (
 )
 from apps.leasing.models import Tenancy, TenancyStatus
 from apps.leasing.serializers import (
+    AgreementPreviewRequestSerializer,
     TenancyActivateSerializer,
     TenancyCreateSerializer,
     TenancyDetailSerializer,
@@ -38,6 +39,7 @@ from apps.leasing.services import (
     create_tenancy,
     end_tenancy,
     get_tenancy_settlement_preview,
+    preview_tenancy_agreement,
     reject_tenancy_proposal,
     update_tenancy_proposal,
 )
@@ -149,6 +151,9 @@ class TenancyViewSet(viewsets.GenericViewSet):
         if self.action == "update_terms":
             return TenancyUpdateTermsSerializer
 
+        if self.action == "agreement_preview":
+            return AgreementPreviewRequestSerializer
+
         if self.action in ["me", "managed"]:
             return TenancyListSerializer
 
@@ -226,6 +231,7 @@ class TenancyViewSet(viewsets.GenericViewSet):
                 security_deposit=data.get("security_deposit", Decimal("0.00")),
                 rent_due_day=data.get("rent_due_day", 1),
                 notes=data.get("notes"),
+                agreement_details=data.get("agreement_details"),
             )
         except (
             TenancyNotFoundError,
@@ -482,6 +488,62 @@ class TenancyViewSet(viewsets.GenericViewSet):
 
     @extend_schema(
         tags=["Tenancies"],
+        summary="Preview rental agreement",
+        description="Generate a server-side rental agreement preview from proposed tenancy terms.",
+        request=AgreementPreviewRequestSerializer,
+        responses={
+            200: dict,
+            400: ApiErrorResponseSerializer,
+            401: ApiErrorResponseSerializer,
+            403: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+    )
+    @action(detail=False, methods=["post"], url_path="agreement-preview")
+    def agreement_preview(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        property_instance = Property.objects.filter(pk=data["property_id"]).first()
+        if not property_instance:
+            raise NotFound("Property not found.")
+        if not _matches_user(property_instance.owner_id, request.user):
+            raise PermissionDenied("You do not have permission to manage this property.")
+
+        try:
+            preview = preview_tenancy_agreement(
+                owner=request.user,
+                property_id=property_instance.pk,
+                tenant_id=data["tenant_id"],
+                tenancy_id=data.get("tenancy_id"),
+                start_date=data["start_date"],
+                end_date=data.get("end_date"),
+                monthly_rent=data["monthly_rent"],
+                security_deposit=data.get("security_deposit", Decimal("0.00")),
+                rent_due_day=data.get("rent_due_day", 1),
+                notes=data.get("notes"),
+                agreement_details=data.get("agreement_details"),
+            )
+        except (
+            TenancyNotFoundError,
+            TenancyOwnershipError,
+            TenancyStateError,
+            DjangoValidationError,
+        ) as exc:
+            self._translate_service_exception(exc)
+
+        return Response(
+            {
+                "success": True,
+                "message": "Agreement preview generated successfully.",
+                "data": preview,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=["Tenancies"],
         summary="Accept a tenancy proposal (tenant)",
         description="Tenant accepts the proposed terms, moving tenancy from pending to confirmed.",
         request=None,
@@ -496,10 +558,17 @@ class TenancyViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="accept")
     def accept(self, request, *args, **kwargs):
         tenancy = self.get_object()
+        forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
+        client_ip = (
+            forwarded_for.split(",")[0].strip()
+            if forwarded_for
+            else request.META.get("REMOTE_ADDR")
+        )
         try:
             tenancy = accept_tenancy_proposal(
                 tenant=request.user,
                 tenancy_id=tenancy.pk,
+                accepted_ip=client_ip,
             )
         except (
             TenancyNotFoundError,

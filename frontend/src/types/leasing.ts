@@ -89,6 +89,81 @@ export interface TenancyListItem {
 
 export type TermsProposalStatus = 'pending' | 'accepted' | 'rejected' | 'superseded'
 
+export interface AgreementClause {
+  title: string
+  body: string
+}
+
+export interface AgreementDetailsPayload {
+  owner_address?: string | null
+  tenant_address?: string | null
+  notice_period_days?: number | null
+  lock_in_months?: number | null
+  late_fee_terms?: string | null
+  maintenance_terms?: string | null
+  utility_responsibility?: string | null
+  jurisdiction?: string | null
+  additional_clauses?: AgreementClause[]
+}
+
+export interface AgreementSnapshot {
+  version: number
+  generated_at?: string
+  property: {
+    id: string
+    title: string
+    category: string
+    property_type: string
+    full_address: string
+    specs_summary?: string
+  }
+  owner: {
+    id: string
+    full_name: string
+    email: string
+    phone_number?: string | null
+  }
+  tenant: {
+    id: string
+    full_name: string
+    email: string
+    phone_number?: string | null
+  }
+  terms: {
+    start_date: string | null
+    end_date: string | null
+    monthly_rent: string
+    security_deposit: string
+    rent_due_day: number
+    notes?: string | null
+  }
+  agreement_details: AgreementDetailsPayload
+  missing_fields?: string[]
+  electronic_acceptance_notice?: string
+}
+
+export interface AgreementPreviewPayload {
+  property_id: string
+  tenant_id: string
+  tenancy_id?: string | null
+  start_date: string
+  end_date?: string | null
+  monthly_rent: string | number
+  security_deposit?: string | number
+  rent_due_day?: number
+  notes?: string | null
+  agreement_details?: AgreementDetailsPayload
+}
+
+export interface AgreementPreviewData {
+  version: number
+  agreement_details: AgreementDetailsPayload
+  agreement_snapshot: AgreementSnapshot
+  agreement_html: string
+  agreement_hash: string
+  missing_fields: string[]
+}
+
 export interface TenancyTermsHistoryItem {
   id: string
   version: number
@@ -102,6 +177,13 @@ export interface TenancyTermsHistoryItem {
   end_date: string | null
   rent_due_day: number
   notes?: string | null
+  agreement_details?: AgreementDetailsPayload
+  agreement_snapshot?: AgreementSnapshot | null
+  agreement_html?: string
+  agreement_hash?: string
+  agreement_document_id?: string | null
+  accepted_by_id?: string | null
+  accepted_ip?: string | null
   created_at: string
 }
 
@@ -126,6 +208,7 @@ export interface CreateTenancyPayload {
   security_deposit?: string | number
   rent_due_day?: number
   notes?: string | null
+  agreement_details?: AgreementDetailsPayload
 }
 
 export interface RejectTenancyProposalPayload {
@@ -139,6 +222,7 @@ export interface UpdateTenancyTermsPayload {
   security_deposit?: string | number
   rent_due_day?: number
   notes?: string | null
+  agreement_details?: AgreementDetailsPayload
 }
 
 export interface ActivateTenancyPayload {

@@ -11,6 +11,7 @@ import type {
   WithdrawApplicationPayload,
 } from '../types/leasing'
 import type { UpdateDocumentPayload, UploadDocumentPayload } from '../types/document'
+import type { PaginatedResponse } from '../types/api'
 
 export const TENANT_QUERY_KEYS = {
   myApplications: ['tenant', 'applications'] as const,
@@ -258,39 +259,127 @@ export function useMarkAllNotificationsRead() {
   })
 }
 
+const LEDGER_PAGE_SIZE = 100
+const MAX_LEDGER_PAGES = 100
+
 /**
- * Hook to retrieve read-only rent charges for a tenant's tenancy or across all tenancies.
+ * Retrieve all pages from a paginated endpoint using existing pagination metadata,
+ * deduplicating by record ID and guarding against infinite loops.
+ */
+async function fetchAllPaginatedPages<T extends { id: string }>(
+  fetchPage: (page: number, pageSize: number) => Promise<PaginatedResponse<T>>
+): Promise<PaginatedResponse<T>> {
+  const seenIds = new Set<string>()
+  const allResults: T[] = []
+  let firstResponse: PaginatedResponse<T> | null = null
+  let lastResponse: PaginatedResponse<T> | null = null
+
+  for (let page = 1; page <= MAX_LEDGER_PAGES; page += 1) {
+    const res = await fetchPage(page, LEDGER_PAGE_SIZE)
+    lastResponse = res
+    if (!firstResponse) {
+      firstResponse = res
+    }
+    const items = res.results ?? []
+    let addedOnPage = 0
+    for (const item of items) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id)
+        allResults.push(item)
+        addedOnPage += 1
+      }
+    }
+
+    if (!res.next || items.length === 0 || addedOnPage === 0) {
+      break
+    }
+    if (typeof res.count === 'number' && allResults.length >= res.count) {
+      break
+    }
+  }
+
+  if (lastResponse?.next) {
+    throw new Error(
+      `Pagination limit (${MAX_LEDGER_PAGES} pages) reached with remaining records; unable to load complete ledger.`
+    )
+  }
+
+  return {
+    ...(firstResponse ?? {
+      success: true,
+      message: 'Data retrieved successfully.',
+      count: 0,
+      next: null,
+      previous: null,
+      results: [],
+      data: [],
+    }),
+    count: firstResponse?.count ?? allResults.length,
+    next: null,
+    previous: null,
+    results: allResults,
+    data: allResults,
+  }
+}
+
+/**
+ * Hook to retrieve all rent charges for a tenant's tenancy or across all tenancies.
  */
 export function useTenantRentCharges(tenancyId?: string) {
   const { isAuthenticated, user } = useAuth()
   return useQuery({
     queryKey: ['tenant', 'rent', 'charges', tenancyId ?? 'all'],
     queryFn: () =>
-      rentService.getRentCharges({
-        ...(tenancyId ? { tenancy_id: tenancyId } : {}),
-        role: 'tenant',
-        page: 1,
-        page_size: 100,
-      }),
+      fetchAllPaginatedPages((page, page_size) =>
+        rentService.getRentCharges({
+          ...(tenancyId ? { tenancy_id: tenancyId } : {}),
+          role: 'tenant',
+          page,
+          page_size,
+        })
+      ),
     enabled: isAuthenticated && Boolean(user?.is_tenant),
     staleTime: 30_000,
   })
 }
 
 /**
- * Hook to retrieve read-only payment records for a tenant's tenancy or across all tenancies.
+ * Hook to retrieve all payment records for a tenant's tenancy or across all tenancies.
  */
 export function useTenantPayments(tenancyId?: string) {
   const { isAuthenticated, user } = useAuth()
   return useQuery({
     queryKey: ['tenant', 'rent', 'payments', tenancyId ?? 'all'],
     queryFn: () =>
-      rentService.getPayments({
-        ...(tenancyId ? { tenancy_id: tenancyId } : {}),
-        role: 'tenant',
-        page: 1,
-        page_size: 100,
-      }),
+      fetchAllPaginatedPages((page, page_size) =>
+        rentService.getPayments({
+          ...(tenancyId ? { tenancy_id: tenancyId } : {}),
+          role: 'tenant',
+          page,
+          page_size,
+        })
+      ),
+    enabled: isAuthenticated && Boolean(user?.is_tenant),
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * Hook to retrieve all refund records for a tenant's leased tenancies.
+ */
+export function useTenantRefunds(tenancyId?: string) {
+  const { isAuthenticated, user } = useAuth()
+  return useQuery({
+    queryKey: ['tenant', 'rent', 'refunds', tenancyId ?? 'all'],
+    queryFn: () =>
+      fetchAllPaginatedPages((page, page_size) =>
+        rentService.getRefunds({
+          ...(tenancyId ? { tenancy_id: tenancyId } : {}),
+          role: 'tenant',
+          page,
+          page_size,
+        })
+      ),
     enabled: isAuthenticated && Boolean(user?.is_tenant),
     staleTime: 30_000,
   })

@@ -18,8 +18,10 @@ import TenantNotificationsPage from '../pages/tenant/TenantNotificationsPage'
 import OwnerDashboardPage from '../pages/owner/OwnerDashboardPage'
 import OwnerApplicationsPage from '../pages/owner/OwnerApplicationsPage'
 import OwnerApplicationDetailPage from '../pages/owner/OwnerApplicationDetailPage'
+import CreateTenancyPage from '../pages/owner/CreateTenancyPage'
 import OwnerTenanciesPage from '../pages/owner/OwnerTenanciesPage'
 import OwnerTenancyDetailPage from '../pages/owner/OwnerTenancyDetailPage'
+import EditTenancyProposalPage from '../pages/owner/EditTenancyProposalPage'
 import OwnerRentPage from '../pages/owner/OwnerRentPage'
 import OwnerDocumentsPage from '../pages/owner/OwnerDocumentsPage'
 import OwnerNotificationsPage from '../pages/owner/OwnerNotificationsPage'
@@ -190,12 +192,20 @@ export const router = createBrowserRouter([
                 element: <OwnerApplicationDetailPage />,
               },
               {
+                path: 'applications/:applicationId/create-tenancy',
+                element: <CreateTenancyPage />,
+              },
+              {
                 path: 'tenancies',
                 element: <OwnerTenanciesPage />,
               },
               {
                 path: 'tenancies/:tenancyId',
                 element: <OwnerTenancyDetailPage />,
+              },
+              {
+                path: 'tenancies/:tenancyId/edit',
+                element: <EditTenancyProposalPage />,
               },
               {
                 path: 'rent',

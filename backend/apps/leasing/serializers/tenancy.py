@@ -67,7 +67,27 @@ class TenancyListSerializer(serializers.ModelSerializer):
         return _format_user_name(obj.tenant)
 
 
+class AgreementClauseSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=150)
+    body = serializers.CharField(max_length=2000)
+
+
+class AgreementDetailsSerializer(serializers.Serializer):
+    owner_address = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
+    tenant_address = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
+    notice_period_days = serializers.IntegerField(min_value=0, max_value=365, required=False, allow_null=True)
+    lock_in_months = serializers.IntegerField(min_value=0, max_value=120, required=False, allow_null=True)
+    late_fee_terms = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
+    maintenance_terms = serializers.CharField(max_length=1000, required=False, allow_blank=True, allow_null=True)
+    utility_responsibility = serializers.CharField(max_length=1000, required=False, allow_blank=True, allow_null=True)
+    jurisdiction = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+    additional_clauses = AgreementClauseSerializer(many=True, required=False, default=list)
+
+
 class TenancyTermsHistorySerializer(serializers.ModelSerializer):
+    agreement_document_id = serializers.UUIDField(read_only=True)
+    accepted_by_id = serializers.UUIDField(read_only=True)
+
     class Meta:
         model = TenancyTermsHistory
         fields = [
@@ -83,6 +103,13 @@ class TenancyTermsHistorySerializer(serializers.ModelSerializer):
             "end_date",
             "rent_due_day",
             "notes",
+            "agreement_details",
+            "agreement_snapshot",
+            "agreement_html",
+            "agreement_hash",
+            "agreement_document_id",
+            "accepted_by_id",
+            "accepted_ip",
             "created_at",
         ]
         read_only_fields = fields
@@ -146,6 +173,7 @@ class TenancyCreateSerializer(serializers.Serializer):
         allow_blank=True,
         allow_null=True,
     )
+    agreement_details = AgreementDetailsSerializer(required=False)
 
     def validate(self, attrs):
         start_date = attrs["start_date"]
@@ -220,6 +248,7 @@ class TenancyUpdateTermsSerializer(serializers.Serializer):
         allow_blank=True,
         allow_null=True,
     )
+    agreement_details = AgreementDetailsSerializer(required=False)
 
     def validate(self, attrs):
         start_date = attrs.get("start_date")
@@ -228,4 +257,30 @@ class TenancyUpdateTermsSerializer(serializers.Serializer):
             raise serializers.ValidationError({
                 "end_date": "End date cannot be before start date."
             })
+        return attrs
+
+
+class AgreementPreviewRequestSerializer(serializers.Serializer):
+    property_id = serializers.UUIDField()
+    tenant_id = serializers.UUIDField()
+    tenancy_id = serializers.UUIDField(required=False, allow_null=True)
+    start_date = serializers.DateField()
+    end_date = serializers.DateField(required=False, allow_null=True)
+    monthly_rent = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    security_deposit = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=0,
+        required=False,
+        default=Decimal("0.00"),
+    )
+    rent_due_day = serializers.IntegerField(min_value=1, max_value=28, required=False, default=1)
+    notes = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    agreement_details = AgreementDetailsSerializer(required=False)
+
+    def validate(self, attrs):
+        start_date = attrs["start_date"]
+        end_date = attrs.get("end_date")
+        if end_date and end_date < start_date:
+            raise serializers.ValidationError({"end_date": "End date cannot be before start date."})
         return attrs

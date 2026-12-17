@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -15,6 +16,10 @@ from apps.leasing.models import (
     TenancyTermsHistory,
     TermsProposalStatus,
 )
+from apps.leasing.services.agreement_service import (
+    build_agreement_artifacts,
+    create_and_attach_agreement_pdf,
+)
 from apps.leasing.services.exceptions import (
     TenancyApplicationError,
     TenancyNotFoundError,
@@ -27,9 +32,12 @@ from apps.notifications.models import (
     RelatedObjectType,
 )
 from apps.notifications.services import create_notification
+from apps.documents.storage import private_document_storage
 from apps.listings.models import Listing, ListingStatus
 from apps.listings.services.listing_service import pause_listing
 from apps.properties.models import Property, PropertyStatus
+
+logger = logging.getLogger(__name__)
 
 
 def _get_locked_property(*, property_id):
@@ -252,6 +260,7 @@ def create_tenancy(
     application=None,
     application_id=None,
     notes=None,
+    agreement_details=None,
 ):
     """
     Create and confirm a tenancy for an owner's property.
@@ -311,6 +320,20 @@ def create_tenancy(
     latest_version = latest_terms.version if latest_terms else 0
     next_version = latest_version + 1
 
+    normalized_details, snapshot, html, agreement_hash = build_agreement_artifacts(
+        property_instance=property,
+        owner=owner,
+        tenant=tenant,
+        start_date=tenancy.start_date,
+        end_date=tenancy.end_date,
+        monthly_rent=tenancy.monthly_rent,
+        security_deposit=tenancy.security_deposit,
+        rent_due_day=tenancy.rent_due_day,
+        notes=tenancy.notes,
+        agreement_details=agreement_details,
+        version=next_version,
+    )
+
     TenancyTermsHistory.objects.create(
         tenancy=tenancy,
         version=next_version,
@@ -321,6 +344,10 @@ def create_tenancy(
         end_date=tenancy.end_date,
         rent_due_day=tenancy.rent_due_day,
         notes=tenancy.notes,
+        agreement_details=normalized_details,
+        agreement_snapshot=snapshot,
+        agreement_html=html,
+        agreement_hash=agreement_hash,
         status=TermsProposalStatus.PENDING,
     )
 
@@ -336,12 +363,32 @@ def create_tenancy(
     return tenancy
 
 
+def accept_tenancy_proposal(*, tenant, tenancy_id, accepted_ip=None):
+    """
+    Allow the tenant to review and accept the proposed tenancy terms and agreement.
+    Transitions tenancy from PENDING -> CONFIRMED, generates the final immutable PDF
+    in private storage, and pauses any published listing.
+    Ensures any generated PDF file is removed if the outer transaction rolls back.
+    """
+    created_file_keys = []
+    try:
+        return _accept_tenancy_proposal_atomic(
+            tenant=tenant,
+            tenancy_id=tenancy_id,
+            accepted_ip=accepted_ip,
+            created_file_keys=created_file_keys,
+        )
+    except Exception:
+        for file_key in created_file_keys:
+            try:
+                private_document_storage.delete(file_key)
+            except Exception:
+                logger.exception("Failed to clean up rolled-back agreement PDF: %s", file_key)
+        raise
+
+
 @transaction.atomic
-def accept_tenancy_proposal(*, tenant, tenancy_id):
-    """
-    Allow the tenant to review and accept the proposed tenancy terms.
-    Transitions tenancy from PENDING -> CONFIRMED and pauses any published listing.
-    """
+def _accept_tenancy_proposal_atomic(*, tenant, tenancy_id, accepted_ip=None, created_file_keys=None):
     property, tenancy = _get_locked_property_and_tenancy(tenancy_id=tenancy_id)
 
     if not _matches_user(tenancy.tenant, tenant):
@@ -380,14 +427,67 @@ def accept_tenancy_proposal(*, tenant, tenancy_id):
 
     pending_terms = (
         TenancyTermsHistory.objects
+        .select_for_update()
         .filter(tenancy=tenancy, status=TermsProposalStatus.PENDING)
         .order_by("-version")
         .first()
     )
     if pending_terms:
+        latest_version = (
+            TenancyTermsHistory.objects
+            .filter(tenancy=tenancy)
+            .aggregate(max_v=Max("version"))
+            .get("max_v")
+        )
+        if latest_version is not None and pending_terms.version != latest_version:
+            raise TenancyStateError(
+                {"status": "Only the latest proposal version can be accepted."}
+            )
+
+        if not pending_terms.agreement_snapshot:
+            normalized_details, snapshot, html, agreement_hash = build_agreement_artifacts(
+                property_instance=property,
+                owner=property.owner,
+                tenant=tenancy.tenant,
+                start_date=pending_terms.start_date,
+                end_date=pending_terms.end_date,
+                monthly_rent=pending_terms.monthly_rent,
+                security_deposit=pending_terms.security_deposit,
+                rent_due_day=pending_terms.rent_due_day,
+                notes=pending_terms.notes,
+                agreement_details=pending_terms.agreement_details,
+                version=pending_terms.version,
+            )
+            pending_terms.agreement_details = normalized_details
+            pending_terms.agreement_snapshot = snapshot
+            pending_terms.agreement_html = html
+            pending_terms.agreement_hash = agreement_hash
+            pending_terms.save(
+                update_fields=[
+                    "agreement_details",
+                    "agreement_snapshot",
+                    "agreement_html",
+                    "agreement_hash",
+                ]
+            )
+
+        agreement_doc = pending_terms.agreement_document
+        if agreement_doc is None:
+            agreement_doc = create_and_attach_agreement_pdf(
+                tenancy=tenancy,
+                terms_history=pending_terms,
+                accepted_by=tenant,
+                accepted_at=now,
+            )
+            if created_file_keys is not None and agreement_doc.file_url:
+                created_file_keys.append(agreement_doc.file_url)
+
         pending_terms.transition_status(
             TermsProposalStatus.ACCEPTED,
             responded_at=now,
+            accepted_by=tenant,
+            accepted_ip=accepted_ip,
+            agreement_document=agreement_doc,
         )
 
     # Pause listing once tenancy is confirmed by tenant
@@ -470,6 +570,7 @@ def update_tenancy_proposal(
     security_deposit=None,
     rent_due_day=None,
     notes=None,
+    agreement_details=None,
 ):
     """
     Allow the owner to update proposed terms for a tenancy that is pending, confirmed, or rejected.
@@ -533,6 +634,25 @@ def update_tenancy_proposal(
 
     latest_version = latest_terms.version if latest_terms else 0
     next_version = latest_version + 1
+    effective_agreement_details = (
+        agreement_details
+        if agreement_details is not None
+        else (latest_terms.agreement_details if latest_terms else {})
+    )
+
+    normalized_details, snapshot, html, agreement_hash = build_agreement_artifacts(
+        property_instance=property,
+        owner=owner,
+        tenant=tenancy.tenant,
+        start_date=tenancy.start_date,
+        end_date=tenancy.end_date,
+        monthly_rent=tenancy.monthly_rent,
+        security_deposit=tenancy.security_deposit,
+        rent_due_day=tenancy.rent_due_day,
+        notes=tenancy.notes,
+        agreement_details=effective_agreement_details,
+        version=next_version,
+    )
 
     TenancyTermsHistory.objects.create(
         tenancy=tenancy,
@@ -544,6 +664,10 @@ def update_tenancy_proposal(
         end_date=tenancy.end_date,
         rent_due_day=tenancy.rent_due_day,
         notes=tenancy.notes,
+        agreement_details=normalized_details,
+        agreement_snapshot=snapshot,
+        agreement_html=html,
+        agreement_hash=agreement_hash,
         status=TermsProposalStatus.PENDING,
     )
 
@@ -906,3 +1030,80 @@ def end_tenancy(
     
     # The listing intentionally remains paused.
     return tenancy
+
+
+def preview_tenancy_agreement(
+    *,
+    owner,
+    property_id,
+    tenant_id,
+    start_date,
+    end_date=None,
+    monthly_rent,
+    security_deposit=Decimal("0.00"),
+    rent_due_day=1,
+    notes=None,
+    agreement_details=None,
+    tenancy_id=None,
+):
+    """
+    Stateless server-side preview of a rental agreement before sending or revising a proposal.
+    Verifies property ownership and tenant validity without mutating database state.
+    """
+    from django.contrib.auth import get_user_model
+    from apps.properties.models import Property
+
+    User = get_user_model()
+    try:
+        property_instance = Property.objects.select_related("owner").get(pk=property_id)
+    except Property.DoesNotExist as exc:
+        raise TenancyNotFoundError("Property not found.") from exc
+
+    _verify_property_owner(property=property_instance, owner=owner)
+
+    try:
+        tenant = User.objects.get(pk=tenant_id)
+    except User.DoesNotExist as exc:
+        raise ValidationError({"tenant": "Selected tenant user does not exist."}) from exc
+
+    _verify_tenant_account(tenant=tenant, property=property_instance)
+
+    next_version = 1
+    if tenancy_id:
+        tenancy_obj = Tenancy.objects.filter(
+            pk=tenancy_id,
+            property=property_instance,
+        ).first()
+        if not tenancy_obj:
+            raise TenancyNotFoundError("Tenancy not found for this property.")
+        latest_terms = (
+            TenancyTermsHistory.objects
+            .filter(tenancy=tenancy_obj)
+            .order_by("-version")
+            .first()
+        )
+        if latest_terms:
+            next_version = latest_terms.version + 1
+
+    normalized_details, snapshot, html, agreement_hash = build_agreement_artifacts(
+        property_instance=property_instance,
+        owner=owner,
+        tenant=tenant,
+        start_date=start_date,
+        end_date=end_date,
+        monthly_rent=monthly_rent,
+        security_deposit=security_deposit,
+        rent_due_day=rent_due_day,
+        notes=notes,
+        agreement_details=agreement_details,
+        version=next_version,
+    )
+
+    return {
+        "version": next_version,
+        "agreement_details": normalized_details,
+        "agreement_snapshot": snapshot,
+        "agreement_html": html,
+        "agreement_hash": agreement_hash,
+        "missing_fields": snapshot.get("missing_fields", []),
+    }

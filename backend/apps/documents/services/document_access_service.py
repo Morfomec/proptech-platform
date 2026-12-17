@@ -1,4 +1,5 @@
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q
 
 
@@ -86,6 +87,13 @@ def can_modify_document(user, document):
 
     if getattr(user, "is_platform_admin", False):
         return False
+
+    # Accepted rental agreement PDFs are immutable historical records
+    try:
+        if document.terms_agreement is not None:
+            return False
+    except ObjectDoesNotExist:
+        pass
 
     return (
         document.uploaded_by_id == user.id

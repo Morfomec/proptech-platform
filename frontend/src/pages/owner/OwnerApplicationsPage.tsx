@@ -15,7 +15,6 @@ import {
   Skeleton,
 } from '../../components/ui'
 import { ApplicationReviewModal } from '../../components/owner/ApplicationReviewModal'
-import { CreateTenancyModal } from '../../components/owner/CreateTenancyModal'
 import {
   formatDate,
   formatINR,
@@ -59,8 +58,6 @@ export const OwnerApplicationsPage: React.FC = () => {
     application: ApplicationListItem
     status: OwnerReviewApplicationStatus
   } | null>(null)
-  const [createTenancyTarget, setCreateTenancyTarget] =
-    useState<ApplicationListItem | null>(null)
 
   const {
     data: applicationsData,
@@ -447,7 +444,14 @@ export const OwnerApplicationsPage: React.FC = () => {
                             type="button"
                             variant="primary"
                             size="sm"
-                            onClick={() => setCreateTenancyTarget(app)}
+                            onClick={() =>
+                              navigate(`/app/owner/applications/${app.id}/create-tenancy`, {
+                                state: {
+                                  application: app,
+                                  listing: listingMap.get(app.listing) ?? null,
+                                },
+                              })
+                            }
                           >
                             Create Tenancy
                           </Button>
@@ -482,16 +486,6 @@ export const OwnerApplicationsPage: React.FC = () => {
         application={reviewTarget?.application ?? null}
         targetStatus={reviewTarget?.status ?? null}
         onClose={() => setReviewTarget(null)}
-      />
-
-      {/* Create Tenancy Modal */}
-      <CreateTenancyModal
-        key={`create-tenancy-${createTenancyTarget?.id ?? 'none'}`}
-        open={Boolean(createTenancyTarget)}
-        application={createTenancyTarget}
-        listing={createTenancyTarget ? listingMap.get(createTenancyTarget.listing) ?? null : null}
-        onClose={() => setCreateTenancyTarget(null)}
-        onCreated={(tenancyId) => navigate(`/app/owner/tenancies/${tenancyId}`)}
       />
     </div>
   )

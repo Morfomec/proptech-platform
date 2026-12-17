@@ -33,6 +33,7 @@ import {
   getTenancyStatusMeta,
 } from '../../utils/tenancy'
 import type { DocumentItem } from '../../types/document'
+import { RentalAgreementDocument } from '../../components/tenancy/RentalAgreementDocument'
 import type { PaymentItem, RentChargeItem } from '../../types/rent'
 
 type LedgerFilter = 'all' | 'rent' | 'deposit' | 'payments'
@@ -58,9 +59,7 @@ interface LedgerEntry {
  */
 function computeTenancyLedger(
   charges: RentChargeItem[],
-  payments: PaymentItem[],
-  tenancySecurityDeposit?: string,
-  tenancyStartDate?: string
+  payments: PaymentItem[]
 ): LedgerEntry[] {
   const entries: Omit<LedgerEntry, 'balance'>[] = []
   const today = new Date().toISOString().split('T')[0]
@@ -95,44 +94,26 @@ function computeTenancyLedger(
     }
   }
 
-  // 2. Security deposit charges
+  // 2. Security deposit charges (only actual backend records)
   const depositCharges = charges.filter((c) => c.charge_type === 'security_deposit')
-  if (depositCharges.length > 0) {
-    for (const dep of depositCharges) {
-      const isOverdue =
-        dep.is_overdue ||
-        (parseFloat(dep.outstanding_amount || '0') > 0 && dep.due_date && dep.due_date < today)
-      const isPaid = dep.status === 'paid' || parseFloat(dep.outstanding_amount || '0') === 0
+  for (const dep of depositCharges) {
+    const isOverdue =
+      dep.is_overdue ||
+      (parseFloat(dep.outstanding_amount || '0') > 0 && dep.due_date && dep.due_date < today)
+    const isPaid = dep.status === 'paid' || parseFloat(dep.outstanding_amount || '0') === 0
 
-      entries.push({
-        id: `charge-${dep.id}`,
-        date: formatDate(dep.due_date || dep.created_at),
-        dateRaw: dep.due_date || dep.created_at,
-        timestamp: new Date(dep.due_date || dep.created_at).getTime(),
-        type: 'deposit',
-        title: 'Security deposit',
-        subtitle: 'One-time, refundable',
-        charged: parseFloat(dep.amount || '0'),
-        paid: null,
-        status: isPaid ? 'paid' : isOverdue ? 'overdue' : 'due',
-        statusLabel: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Due',
-      })
-    }
-  } else if (tenancySecurityDeposit && parseFloat(tenancySecurityDeposit) > 0) {
-    // If deposit charge is not yet created in RentCharge, record agreed deposit obligation
-    const dateStr = tenancyStartDate || today
     entries.push({
-      id: 'deposit-obligation',
-      date: formatDate(dateStr),
-      dateRaw: dateStr,
-      timestamp: new Date(dateStr).getTime(),
+      id: `charge-${dep.id}`,
+      date: formatDate(dep.due_date || dep.created_at),
+      dateRaw: dep.due_date || dep.created_at,
+      timestamp: new Date(dep.due_date || dep.created_at).getTime(),
       type: 'deposit',
       title: 'Security deposit',
       subtitle: 'One-time, refundable',
-      charged: parseFloat(tenancySecurityDeposit),
+      charged: parseFloat(dep.amount || '0'),
       paid: null,
-      status: 'due',
-      statusLabel: 'Due',
+      status: isPaid ? 'paid' : isOverdue ? 'overdue' : 'due',
+      statusLabel: isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Due',
     })
   }
 
@@ -196,6 +177,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
 
   const [activeFilter, setActiveFilter] = useState<LedgerFilter>('all')
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null)
+  const [downloadingAgreementId, setDownloadingAgreementId] = useState<string | null>(null)
   const [isAcceptModalOpen, setIsAcceptModalOpen] = useState(false)
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
@@ -227,6 +209,17 @@ export const TenantTenancyDetailPage: React.FC = () => {
     return allDocs.filter((doc) => doc.tenancy === tenancy.id)
   }, [documentsData, tenancy])
 
+  const sortedTermsHistory = useMemo(() => {
+    if (!tenancy?.terms_history?.length) return []
+    return [...tenancy.terms_history].sort((a, b) => b.version - a.version)
+  }, [tenancy])
+
+  const latestTerms = sortedTermsHistory[0]
+  const acceptedVersionsWithPdf = useMemo(
+    () => sortedTermsHistory.filter((t) => Boolean(t.agreement_document_id)),
+    [sortedTermsHistory]
+  )
+
   // 3. Read-Only Rent Charges, Payments, and Deposits for this Tenancy
   const { data: rentChargesData, isLoading: isLoadingCharges } = useTenantRentCharges(tenancyId)
   const { data: tenancyPaymentsData, isLoading: isLoadingPayments } = useTenantPayments(tenancyId)
@@ -236,16 +229,18 @@ export const TenantTenancyDetailPage: React.FC = () => {
   const rawPayments = useMemo(() => tenancyPaymentsData?.results ?? [], [tenancyPaymentsData])
   const depositRecord = tenancyDeposits[0]
 
+  const showFinancialLedger =
+    tenancy?.status === 'active' || tenancy?.status === 'ended'
+  const showPostProposalSections =
+    tenancy?.status === 'confirmed' ||
+    tenancy?.status === 'active' ||
+    tenancy?.status === 'ended'
+
   // Compute merged ledger
   const fullLedger = useMemo(() => {
-    if (!tenancy) return []
-    return computeTenancyLedger(
-      rawCharges,
-      rawPayments,
-      tenancy.security_deposit,
-      tenancy.start_date || undefined
-    )
-  }, [rawCharges, rawPayments, tenancy])
+    if (!tenancy || !showFinancialLedger) return []
+    return computeTenancyLedger(rawCharges, rawPayments)
+  }, [rawCharges, rawPayments, tenancy, showFinancialLedger])
 
   // Filter ledger client-side
   const filteredLedger = useMemo(() => {
@@ -284,12 +279,6 @@ export const TenantTenancyDetailPage: React.FC = () => {
       }
     }
 
-    // If no deposit charge exists yet, add agreed deposit to outstanding if unpaid
-    const hasDepositCharge = rawCharges.some((c) => c.charge_type === 'security_deposit')
-    if (!hasDepositCharge && tenancy?.security_deposit) {
-      outstandingSum += parseFloat(tenancy.security_deposit)
-    }
-
     let paidSum = 0
     for (const pmt of rawPayments) {
       if (pmt.status === 'completed') {
@@ -305,7 +294,6 @@ export const TenantTenancyDetailPage: React.FC = () => {
     const pendDeposit =
       depositRecord?.outstanding_deposit ||
       rawCharges.find((c) => c.charge_type === 'security_deposit')?.outstanding_amount ||
-      tenancy?.security_deposit ||
       '0.00'
 
     return {
@@ -315,9 +303,24 @@ export const TenantTenancyDetailPage: React.FC = () => {
       depositReceived: recDeposit,
       depositPending: parseFloat(pendDeposit || '0'),
     }
-  }, [rawCharges, rawPayments, depositRecord, tenancy])
+  }, [rawCharges, rawPayments, depositRecord])
 
   // Handle document download
+  const handleDownloadAgreementPdf = async (docId: string, version: number) => {
+    setDownloadingAgreementId(docId)
+    try {
+      await documentService.downloadDocument(docId, `rental_agreement_v${version}.pdf`)
+    } catch (err: unknown) {
+      addToast({
+        title: 'Download Failed',
+        description: extractApiErrorMessage(err, 'Unable to download the rental agreement PDF.'),
+        variant: 'error',
+      })
+    } finally {
+      setDownloadingAgreementId(null)
+    }
+  }
+
   const handleDownloadDocument = async (doc: DocumentItem) => {
     if (downloadingDocId) return
     setDownloadingDocId(doc.id)
@@ -430,7 +433,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
   const endDateStr = tenancy.end_date ? formatDate(tenancy.end_date) : 'Open-ended'
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-5 pb-10">
+    <div className={`${showPostProposalSections ? 'max-w-[1200px]' : 'max-w-4xl'} mx-auto space-y-5 pb-10`}>
       {/* 1. Breadcrumb: "My Tenancy / {propertyName}" */}
       <nav aria-label="Breadcrumb" className="text-xs sm:text-sm font-normal text-[#6B7280] flex items-center gap-1.5">
         <Link
@@ -492,67 +495,35 @@ export const TenantTenancyDetailPage: React.FC = () => {
             </p>
           </div>
         </div>
-
-        {/* Right: action buttons */}
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          {tenancy.status === 'pending' && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsRejectModalOpen(true)}
-                className="border-rose-300 text-rose-700 hover:bg-rose-50"
-              >
-                Reject proposal
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setIsAcceptModalOpen(true)}
-              >
-                Accept terms
-              </Button>
-            </>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/app/tenant/documents')}
-            className="border-[#408A71] text-[#408A71] hover:bg-[#ECF5F2]"
-          >
-            All documents
-          </Button>
-          {tenancy.application_id && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`/app/tenant/applications/${tenancy.application_id}`)}
-              className="border-[#408A71] text-[#408A71] hover:bg-[#ECF5F2]"
-            >
-              Source application
-            </Button>
-          )}
-        </div>
       </div>
 
-      {/* 2b. Pending Proposal Review Panel */}
+      {/* 2b. Unified Pending Proposal Review */}
       {tenancy.status === 'pending' && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
-                  Action Required
-                </span>
-                <h2 className="text-base font-medium text-amber-950">
-                  Tenancy Agreement Proposal
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-amber-800 leading-relaxed">
-                The property owner has submitted the following tenancy terms for your review. Please examine the details below. Once you accept, the tenancy will be confirmed and can be activated upon move-in.
+        <section className="space-y-4">
+          <div className="w-full flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 px-0.5">
+            <div>
+              <h2 className="text-base font-medium text-[#111827]">
+                Tenancy Proposal{latestTerms ? ` · Version ${latestTerms.version}` : ''}
+              </h2>
+              <p className="text-xs text-[#6B7280] mt-0.5">
+                Review the complete rental agreement below before accepting or requesting changes.
               </p>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
+          </div>
+
+          {(latestTerms?.agreement_snapshot || latestTerms?.agreement_html) && (
+            <RentalAgreementDocument
+              snapshot={latestTerms.agreement_snapshot}
+              agreementHtml={latestTerms.agreement_html}
+              acceptedAt={latestTerms.responded_at}
+            />
+          )}
+
+          <div className="w-full rounded-xl border border-[#E5E7EB] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-[#6B7280]">
+              Ready to respond? Accept the terms to confirm this tenancy or reject to request changes.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
               <Button
                 type="button"
                 variant="outline"
@@ -568,50 +539,11 @@ export const TenantTenancyDetailPage: React.FC = () => {
                 size="sm"
                 onClick={() => setIsAcceptModalOpen(true)}
               >
-                Accept Terms & Confirm
+                Accept Terms &amp; Confirm
               </Button>
             </div>
           </div>
-
-          {/* Proposal Terms Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-amber-200/60">
-            <div className="rounded-lg bg-white/80 p-3 border border-amber-200/50">
-              <span className="text-xs text-[#6B7280]">Monthly Rent</span>
-              <p className="text-lg font-medium text-[#111827] tabular-nums mt-0.5">
-                {formatINR(tenancy.monthly_rent)}
-              </p>
-              <p className="text-[11px] text-[#6B7280]">Due day {tenancy.rent_due_day || 1} of each month</p>
-            </div>
-            <div className="rounded-lg bg-white/80 p-3 border border-amber-200/50">
-              <span className="text-xs text-[#6B7280]">Security Deposit</span>
-              <p className="text-lg font-medium text-[#111827] tabular-nums mt-0.5">
-                {formatINR(tenancy.security_deposit)}
-              </p>
-              <p className="text-[11px] text-[#6B7280]">Refundable upon move-out</p>
-            </div>
-            <div className="rounded-lg bg-white/80 p-3 border border-amber-200/50">
-              <span className="text-xs text-[#6B7280]">Proposed Start Date</span>
-              <p className="text-base font-medium text-[#111827] mt-0.5">
-                {formatDate(tenancy.start_date)}
-              </p>
-              <p className="text-[11px] text-[#6B7280]">Agreement effective date</p>
-            </div>
-            <div className="rounded-lg bg-white/80 p-3 border border-amber-200/50">
-              <span className="text-xs text-[#6B7280]">Proposed End Date</span>
-              <p className="text-base font-medium text-[#111827] mt-0.5">
-                {tenancy.end_date ? formatDate(tenancy.end_date) : 'Open-ended'}
-              </p>
-              <p className="text-[11px] text-[#6B7280]">{tenancy.end_date ? 'Fixed duration' : 'No fixed end date'}</p>
-            </div>
-          </div>
-
-          {tenancy.notes && (
-            <div className="rounded-lg bg-white/80 p-3.5 border border-amber-200/50 text-xs">
-              <span className="font-medium text-[#111827] block mb-1">Agreement Notes & Conditions:</span>
-              <p className="text-[#4B5563] whitespace-pre-wrap leading-relaxed">{tenancy.notes}</p>
-            </div>
-          )}
-        </div>
+        </section>
       )}
 
       {/* 2c. Rejected Proposal Banner */}
@@ -639,25 +571,48 @@ export const TenantTenancyDetailPage: React.FC = () => {
 
       {/* 2d. Confirmed Agreement Banner */}
       {tenancy.status === 'confirmed' && (
-        <div className="rounded-xl border border-emerald-200 bg-[#F4FAF7] p-5 space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
-              Confirmed
-            </span>
-            <h2 className="text-sm font-medium text-emerald-950">
-              Tenancy Agreement Confirmed
-            </h2>
+        <div className="rounded-xl border border-emerald-200 bg-[#F4FAF7] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
+                Confirmed
+              </span>
+              <h2 className="text-sm font-medium text-emerald-950">
+                Tenancy Agreement Confirmed
+              </h2>
+            </div>
+            <p className="text-xs text-[#285747] leading-relaxed">
+              You accepted the proposed terms on{' '}
+              {formatDateTime(tenancy.tenant_responded_at || tenancy.updated_at)}. Your tenancy is scheduled to begin on{' '}
+              <span className="font-medium">{formatDate(tenancy.start_date)}</span>. The owner will activate your tenancy upon move-in.
+            </p>
           </div>
-          <p className="text-xs text-[#285747] leading-relaxed">
-            You accepted the proposed terms on{' '}
-            {formatDateTime(tenancy.tenant_responded_at || tenancy.updated_at)}. Your tenancy is scheduled to begin on{' '}
-            <span className="font-medium">{formatDate(tenancy.start_date)}</span>. The owner will activate your tenancy upon move-in.
-          </p>
+          {acceptedVersionsWithPdf[0]?.agreement_document_id && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={
+                downloadingAgreementId === acceptedVersionsWithPdf[0].agreement_document_id
+              }
+              loadingText="Downloading..."
+              onClick={() =>
+                void handleDownloadAgreementPdf(
+                  acceptedVersionsWithPdf[0].agreement_document_id!,
+                  acceptedVersionsWithPdf[0].version
+                )
+              }
+              className="shrink-0 border-emerald-300 text-emerald-900 hover:bg-emerald-50"
+            >
+              Download Rental Agreement PDF
+            </Button>
+          )}
         </div>
       )}
 
-      {/* 3. Summary strip: ONE card with 4 equal columns separated by thin dividers */}
-      <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E7EB]">
+      {/* 3. Summary strip (active/ended tenancies only) */}
+      {showFinancialLedger && (
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E7EB]">
         {/* Col 1: Total outstanding */}
         <div className="px-0 sm:px-4 first:pl-0 last:pr-0 py-3 sm:py-0 space-y-1">
           <span className="text-xs font-normal text-[#6B7280]">Total outstanding</span>
@@ -712,12 +667,15 @@ export const TenantTenancyDetailPage: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
-      {/* 4. Two-column grid: left 2fr, right 1fr (min 280px), gap 20px */}
+      {/* 4. Two-column grid (shown once tenancy is confirmed, active, or ended) */}
+      {showPostProposalSections && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         {/* LEFT COLUMN (2fr) */}
         <div className="lg:col-span-2 space-y-5">
-          {/* a) "Payments ledger" card */}
+          {/* a) "Payments ledger" card (active/ended tenancies only) */}
+          {showFinancialLedger && (
           <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-4">
             <div>
               <h2 className="text-base font-medium text-[#111827]">Payments ledger</h2>
@@ -896,6 +854,16 @@ export const TenantTenancyDetailPage: React.FC = () => {
               </span>
             </div>
           </section>
+          )}
+
+          {/* Direct inline Rental Agreement for confirmed/active/ended tenancies */}
+          {(latestTerms?.agreement_snapshot || latestTerms?.agreement_html) && (
+            <RentalAgreementDocument
+              snapshot={latestTerms.agreement_snapshot}
+              agreementHtml={latestTerms.agreement_html}
+              acceptedAt={latestTerms.responded_at}
+            />
+          )}
 
           {/* b) "Rental agreement & documents" card */}
           <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
@@ -996,7 +964,43 @@ export const TenantTenancyDetailPage: React.FC = () => {
             )}
           </section>
 
-          {/* b) "Key dates" card */}
+          {/* b) "Rental Agreement PDFs" card (only when accepted PDFs exist) */}
+          {acceptedVersionsWithPdf.length > 0 && (
+            <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
+              <h2 className="text-base font-medium text-[#111827]">Rental Agreement</h2>
+              <ul className="divide-y divide-[#F3F4F6] text-xs">
+                {acceptedVersionsWithPdf.map((item) => (
+                  <li key={item.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-[#111827]">Agreement v{item.version}</p>
+                      {item.responded_at && (
+                        <p className="text-[11px] text-[#6B7280]">
+                          Accepted {formatDate(item.responded_at)}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={downloadingAgreementId === item.agreement_document_id}
+                      onClick={() =>
+                        void handleDownloadAgreementPdf(
+                          item.agreement_document_id!,
+                          item.version
+                        )
+                      }
+                      className="text-xs font-medium text-[#408A71] hover:text-[#34745C] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      {downloadingAgreementId === item.agreement_document_id
+                        ? 'Downloading...'
+                        : 'Download Rental Agreement PDF'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* c) "Key dates" card */}
           <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-1">
             <h2 className="text-base font-medium text-[#111827] mb-2">Key dates</h2>
             <div className="divide-y divide-[#F3F4F6] text-xs">
@@ -1031,6 +1035,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
           </section>
         </div>
       </div>
+      )}
 
       {/* Accept Terms Modal */}
       <Modal
@@ -1100,6 +1105,11 @@ export const TenantTenancyDetailPage: React.FC = () => {
               <span className="text-[#6B7280]">Rent Due Day:</span>
               <span className="font-medium text-[#111827]">Day {tenancy.rent_due_day || 1} of month</span>
             </div>
+          </div>
+          <div className="rounded-lg bg-[#F4FAF7] border border-[#CDE5DB] p-3 text-[11px] text-[#285747] leading-relaxed">
+            <span className="font-medium">Electronic Confirmation Notice:</span>{' '}
+            Accepting confirms that you agree to the displayed tenancy proposal and rental agreement
+            {latestTerms ? ` (Version ${latestTerms.version})` : ''}. This is an electronic confirmation of your agreement and does not constitute a legally binding digital signature.
           </div>
           <p className="text-[11px] text-[#6B7280]">
             The owner will be notified of your acceptance and will activate the tenancy upon your move-in.
