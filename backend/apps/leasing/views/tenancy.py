@@ -486,6 +486,19 @@ class TenancyViewSet(viewsets.GenericViewSet):
             "data": preview_data,
         })
 
+    @extend_schema(
+        tags=["Tenancies"],
+        summary="Preview rental agreement",
+        description="Generate a server-side rental agreement preview from proposed tenancy terms.",
+        request=AgreementPreviewRequestSerializer,
+        responses={
+            200: dict,
+            400: ApiErrorResponseSerializer,
+            401: ApiErrorResponseSerializer,
+            403: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+    )
     @action(detail=False, methods=["post"], url_path="agreement-preview")
     def agreement_preview(self, request):
         serializer = self.get_serializer(data=request.data)

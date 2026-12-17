@@ -700,6 +700,8 @@ class EndToEndRentalLifecycleHTTPTests(APITestCase):
         )
         self.assertEqual(accept_res.status_code, status.HTTP_200_OK)
         self.assertEqual(accept_res.data["data"]["status"], TenancyStatus.CONFIRMED)
+        agreement_doc_id = accept_res.data["data"]["terms_history"][0]["agreement_document_id"]
+        self.assertIsNotNone(agreement_doc_id)
         self.client.force_authenticate(user=self.owner_user)
 
         # 9. Creating tenancy paused the listing -> no longer publicly listed; owner activates -> invalid transition check -> end
@@ -763,7 +765,7 @@ class EndToEndRentalLifecycleHTTPTests(APITestCase):
             row["id"]
             for row in self.client.get(reverse("documents:document-list")).data["results"]
         }
-        self.assertEqual(tenant_doc_ids, {app_doc_id, lease_doc_id})
+        self.assertEqual(tenant_doc_ids, {app_doc_id, lease_doc_id, agreement_doc_id})
         self.assertNotIn(priv_prop_doc_id, tenant_doc_ids)
         self.assertEqual(
             self.client.get(
