@@ -2,10 +2,12 @@
 Django settings for PropTech Platform.
 """
 
+import os
 from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 from django.templatetags.static import static
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
@@ -43,6 +45,9 @@ ALLOWED_HOSTS = env.list(
 # ============================================================
 
 INSTALLED_APPS = [
+    # ASGI server (must precede django.contrib.staticfiles for runserver support)
+    "daphne",
+
     # Admin Interface (Unfold must precede django.contrib.admin)
     "unfold",
     "unfold.contrib.filters",
@@ -59,6 +64,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
 
     # Third-party
+    "channels",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
@@ -74,6 +80,7 @@ INSTALLED_APPS = [
     "apps.notifications.apps.NotificationsConfig",
     "apps.subscriptions.apps.SubscriptionsConfig",
     "apps.rent.apps.RentConfig",
+    "apps.chat.apps.ChatConfig",
 ]
 
 
@@ -102,6 +109,40 @@ ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
 ASGI_APPLICATION = "config.asgi.application"
+
+# ============================================================
+# REDIS & CHANNELS (ASGI / WEBSOCKETS)
+# ============================================================
+
+REDIS_URL = env("REDIS_URL", default="").strip()
+_IS_PRODUCTION_SETTINGS = (
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "config.settings_production"
+)
+_REQUIRE_REDIS = env.bool(
+    "DJANGO_REQUIRE_REDIS",
+    default=_IS_PRODUCTION_SETTINGS,
+)
+
+if REDIS_URL:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [REDIS_URL],
+            },
+        },
+    }
+elif _REQUIRE_REDIS:
+    raise ImproperlyConfigured(
+        "REDIS_URL must be configured when running with production settings "
+        "or DJANGO_REQUIRE_REDIS=True."
+    )
+else:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        },
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -242,6 +283,18 @@ REST_FRAMEWORK = {
         "password_reset_confirm": env(
             "THROTTLE_RATE_PASSWORD_RESET_CONFIRM",
             default="5/minute",
+        ),
+        "chat_initiate": env(
+            "THROTTLE_RATE_CHAT_INITIATE",
+            default="20/minute",
+        ),
+        "chat_message": env(
+            "THROTTLE_RATE_CHAT_MESSAGE",
+            default="60/minute",
+        ),
+        "chat_ws_ticket": env(
+            "THROTTLE_RATE_CHAT_WS_TICKET",
+            default="30/minute",
         ),
     },
 }

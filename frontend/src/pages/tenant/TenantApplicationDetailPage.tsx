@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useApplicationDetail } from '../../hooks/useTenantWorkspace'
 import { listingService } from '../../services/listing.service'
 import { Alert, Badge, Button, Skeleton } from '../../components/ui'
+import { MessageButton } from '../../components/chat/MessageButton'
 import { ApplicationWithdrawModal } from '../../components/tenant/ApplicationWithdrawModal'
 import { getMediaUrl } from '../../utils/imageUrl'
 import {
@@ -202,16 +203,19 @@ export const TenantApplicationDetailPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <MessageButton
+            label="Message Owner"
+            propertyId={application.property_id || listing?.property_id}
+            targetWorkspace="tenant"
+          />
           {canWithdraw && (
-            <Button
+            <button
               type="button"
-              variant="outline"
-              size="sm"
               onClick={() => setWithdrawOpen(true)}
-              className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+              className="inline-flex items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-[#DC2626] hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] transition-colors cursor-pointer"
             >
               Withdraw Application
-            </Button>
+            </button>
           )}
           {!isActiveApplicationStatus(application.status) &&
             listing &&

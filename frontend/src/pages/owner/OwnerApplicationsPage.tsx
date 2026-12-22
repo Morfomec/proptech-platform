@@ -28,7 +28,7 @@ import type {
 } from '../../types/leasing'
 import type { PublicListingItem } from '../../types/listing'
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 type StatusTab = 'all' | ApplicationStatus
 
@@ -343,7 +343,7 @@ export const OwnerApplicationsPage: React.FC = () => {
               />
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="space-y-3">
               {filteredApplications.map((app) => {
                 const statusMeta = getApplicationStatusMeta(app.status)
                 const matchedListing = listingMap.get(app.listing)
@@ -353,32 +353,30 @@ export const OwnerApplicationsPage: React.FC = () => {
                 return (
                   <article
                     key={app.id}
-                    className="rounded-xl border border-[#E5E7EB] bg-white p-4 flex flex-col justify-between gap-3 hover:shadow-xs transition-shadow"
+                    className="rounded-xl border border-[#D1D5DB] bg-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#408A71]/50 transition-colors"
                   >
-                    <div className="min-w-0 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <Link
                           to={`/app/owner/applications/${app.id}`}
-                          className="text-sm sm:text-base font-medium text-[#111827] hover:text-[#408A71] transition-colors truncate"
+                          className="text-base font-medium text-[#111827] hover:text-[#408A71] transition-colors truncate"
                         >
-                          <span className="text-[#6B7280] font-normal text-xs mr-1.5">Tenant:</span>
-                          <span className="font-medium text-[#111827]">{app.applicant_name || 'Applicant'}</span>
+                          {app.applicant_name || 'Applicant'}
                         </Link>
                         <Badge variant={statusMeta.variant} size="sm" dot>
                           {statusMeta.label}
                         </Badge>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4B5563]">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#4B5563]">
                         <span className="font-medium text-[#111827]">
-                          <span className="text-[#6B7280] font-normal mr-1">Property:</span>
                           {app.property_title || app.listing_title}
                         </span>
                         {app.listing_title && app.listing_title !== app.property_title && (
                           <span className="text-[#6B7280]">· {app.listing_title}</span>
                         )}
                         {rentText && (
-                          <span className="font-medium text-[#111827]">· {rentText}/mo</span>
+                          <span className="font-medium text-[#408A71]">· {rentText}/mo</span>
                         )}
                         <span className="text-[#6B7280]">
                           · Submitted {formatDate(app.created_at)}
@@ -386,13 +384,13 @@ export const OwnerApplicationsPage: React.FC = () => {
                       </div>
 
                       {app.message && (
-                        <p className="text-xs text-[#6B7280] line-clamp-2 rounded-lg bg-[#F9FAFB] border border-[#F3F4F6] px-3 py-1.5">
+                        <p className="text-xs text-[#6B7280] line-clamp-2 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] px-3 py-1.5 max-w-2xl">
                           “{app.message}”
                         </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-[#F3F4F6]">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#E5E7EB]">
                       <Button
                         type="button"
                         variant="outline"
@@ -465,8 +463,8 @@ export const OwnerApplicationsPage: React.FC = () => {
           )}
 
           {/* 7. Server Pagination */}
-          {totalPages > 1 && (
-            <div className="pt-2">
+          {filteredTotalCount > 0 && (
+            <div className="rounded-xl border border-[#D1D5DB] bg-white px-4 py-3">
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Button, Skeleton, useToast } from '../../components/ui'
+import { ContextualChatPanel } from '../../components/chat/ContextualChatPanel'
+import { useConversationUnreadCount } from '../../hooks/useChat'
 import {
   TenancyProposalForm,
   type TenancyProposalSubmitPayload,
@@ -35,6 +37,9 @@ export const EditTenancyProposalPage: React.FC = () => {
 
   const updateMutation = useUpdateTenancyTerms()
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [isChatOpen, setIsChatOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  )
 
   const tenancy = tenancyResponse?.data
 
@@ -42,6 +47,13 @@ export const EditTenancyProposalPage: React.FC = () => {
     if (!tenancy?.terms_history?.length) return undefined
     return [...tenancy.terms_history].sort((a, b) => b.version - a.version)[0]
   }, [tenancy])
+
+  const chatUnreadCount = useConversationUnreadCount({
+    propertyId: tenancy?.property_id,
+    counterpartId: tenancy?.tenant_id,
+    role: 'owner',
+    enabled: !isChatOpen,
+  })
 
   if (isLoading) {
     return (
@@ -169,8 +181,10 @@ export const EditTenancyProposalPage: React.FC = () => {
     }
   }
 
+  const canShowChat = Boolean(tenancy.property_id && tenancy.tenant_id)
+
   return (
-    <div className="max-w-[1200px] mx-auto space-y-6 pb-10">
+    <div className="w-full space-y-6 pb-10">
       {/* Breadcrumb */}
       <nav
         aria-label="Breadcrumb"
@@ -192,16 +206,48 @@ export const EditTenancyProposalPage: React.FC = () => {
 
       {/* Page Title & Compact Context Strip */}
       <header className="space-y-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-medium tracking-tight text-[#111827] mb-0">
-            {pageTitle}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#6B7280] mt-1">
-            Update the tenancy terms or agreement details, preview the new agreement version, and send it to the tenant for approval.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-medium tracking-tight text-[#111827] mb-0">
+              {pageTitle}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6B7280] mt-1">
+              Update the tenancy terms or agreement details, preview the new agreement version, and send it to the tenant for approval.
+            </p>
+          </div>
+
+          {canShowChat && (
+            <button
+              type="button"
+              onClick={() => setIsChatOpen((prev) => !prev)}
+              className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-4 py-2 text-sm font-semibold text-[#111827] hover:bg-[#F3F4F6] hover:border-[#9CA3AF] transition-colors cursor-pointer"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="text-[#408A71]"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span>{isChatOpen ? 'Hide Chat' : 'Chat with Tenant'}</span>
+              {!isChatOpen && chatUnreadCount > 0 && (
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 text-[11px] font-medium leading-none text-white tabular-nums">
+                  {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
-        <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#D1D5DB] bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-lg shrink-0 overflow-hidden border border-[#E5E7EB] bg-[#F9FAFB] flex items-center justify-center">
               {tenancy.property_image_url ? (
@@ -257,28 +303,51 @@ export const EditTenancyProposalPage: React.FC = () => {
         </Alert>
       )}
 
-      {/* Main Proposal Form + Agreement Preview */}
-      <TenancyProposalForm
-        key={`${tenancy.id}-${tenancy.updated_at}`}
-        initialValues={{
-          startDate: tenancy.start_date || '',
-          endDate: tenancy.end_date || '',
-          monthlyRent: tenancy.monthly_rent ? String(tenancy.monthly_rent) : '',
-          securityDeposit: tenancy.security_deposit ? String(tenancy.security_deposit) : '0.00',
-          rentDueDay: tenancy.rent_due_day ? String(tenancy.rent_due_day) : '1',
-          notes: tenancy.notes || '',
-          agreementDetails: fromAgreementDetailsPayload(latestTerms?.agreement_details),
-        }}
-        propertyId={tenancy.property_id}
-        tenantId={tenancy.tenant_id}
-        tenancyId={tenancy.id}
-        submitLabel={submitLabel}
-        loadingText="Updating Proposal..."
-        isSubmitting={updateMutation.isPending}
-        submitError={submitError}
-        onSubmit={handleSubmit}
-        onCancel={() => navigate(`/app/owner/tenancies/${tenancy.id}`)}
-      />
+      {/* Main Proposal Form + Contextual Chat */}
+      <div
+        className={
+          isChatOpen && canShowChat
+            ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] lg:items-start gap-6'
+            : 'max-w-[960px] mx-auto space-y-6'
+        }
+      >
+        <div className="min-w-0">
+          <TenancyProposalForm
+            key={`${tenancy.id}-${tenancy.updated_at}`}
+            initialValues={{
+              startDate: tenancy.start_date || '',
+              endDate: tenancy.end_date || '',
+              monthlyRent: tenancy.monthly_rent ? String(tenancy.monthly_rent) : '',
+              securityDeposit: tenancy.security_deposit ? String(tenancy.security_deposit) : '0.00',
+              rentDueDay: tenancy.rent_due_day ? String(tenancy.rent_due_day) : '1',
+              notes: tenancy.notes || '',
+              agreementDetails: fromAgreementDetailsPayload(latestTerms?.agreement_details),
+            }}
+            propertyId={tenancy.property_id}
+            tenantId={tenancy.tenant_id}
+            tenancyId={tenancy.id}
+            submitLabel={submitLabel}
+            loadingText="Updating Proposal..."
+            isSubmitting={updateMutation.isPending}
+            submitError={submitError}
+            onSubmit={handleSubmit}
+            onCancel={() => navigate(`/app/owner/tenancies/${tenancy.id}`)}
+          />
+        </div>
+
+        {canShowChat && (
+          <ContextualChatPanel
+            propertyId={tenancy.property_id}
+            propertyTitle={propertyTitle}
+            counterpartId={tenancy.tenant_id}
+            counterpartName={tenantName}
+            role="owner"
+            isOpen={isChatOpen}
+            onToggle={() => setIsChatOpen((prev) => !prev)}
+            mode="responsive"
+          />
+        )}
+      </div>
     </div>
   )
 }

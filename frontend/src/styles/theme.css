@@ -5,11 +5,11 @@
  * - Primary brand green: #408A71
  * - Light green accent:  #A5E0CB
  * - Hover green:         #34745C
- * - Page background:     #F9FAFB
+ * - Page background:     #FFFFFF
  * - Surface / cards:     #FFFFFF
  * - Primary text / Headings: #111827
  * - Secondary text:      #6C7182
- * - Border default:      #E5E7EB
+ * - Border default:      #D1D5DB
  */
 
 :root {
@@ -24,11 +24,11 @@
   --color-brand-soft: #A5E0CB;
   --color-brand-sage: #DCE8E2;
 
-  --color-background: #F9FAFB;
+  --color-background: #FFFFFF;
   --color-surface: #FFFFFF;
   --color-heading: #111827;
   --color-muted: #6C7182;
-  --color-border: #E5E7EB;
+  --color-border: #D1D5DB;
 
   /* ==========================================================================
      2. Status Colours

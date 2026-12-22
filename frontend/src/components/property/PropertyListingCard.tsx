@@ -133,12 +133,12 @@ export const PropertyListingCard: React.FC<PropertyListingCardProps> = ({
 
   return (
     <article
-      className={`bg-white rounded-2xl border border-[#E5E7EB] shadow-xs hover:-translate-y-0.5 hover:shadow-md hover:border-[#408A71]/40 transition-all duration-200 flex flex-col group relative ${
+      className={`bg-white rounded-2xl border border-[#D1D5DB] shadow-xs hover:-translate-y-0.5 hover:shadow-md hover:border-[#408A71]/40 transition-all duration-200 flex flex-col group relative ${
         allowOverflow ? '' : 'overflow-hidden'
       }`}
     >
       {/* Large Architectural Property Photo (4:3 ratio) */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-2xl bg-gray-100">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-2xl border-b border-[#D1D5DB] bg-gray-100">
         <Link to={detailTo} state={detailState} className="block w-full h-full">
           {resolvedImageUrl ? (
             <img

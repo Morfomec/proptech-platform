@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../../hooks/useAuth'
+import { HeaderMessagesIcon } from '../../../components/chat/HeaderMessagesIcon'
 import { Avatar } from '../../../components/ui/avatar'
 import { Dropdown, type DropdownMenuItem } from '../../../components/ui/dropdown'
 import {
@@ -402,6 +403,9 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ activeNav }) => {
             </div>
           )}
 
+          {/* Messages Icon (Desktop Authenticated) */}
+          <HeaderMessagesIcon workspace="auto" />
+
           {/* Auth-Aware Section */}
           {isInitializing ? (
             <div
@@ -506,6 +510,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ activeNav }) => {
               )}
             </Link>
           )}
+          <HeaderMessagesIcon workspace="auto" />
           {!isInitializing && isAuthenticated && (
             <Dropdown
               placement="bottom-right"

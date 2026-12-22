@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Alert, Button, Input, Textarea } from '../ui'
+import { Alert, Button, Input, Modal, Textarea } from '../ui'
 import { usePreviewTenancyAgreement } from '../../hooks/useOwnerTenancies'
 import { extractApiErrorMessage } from '../../utils/application'
 import { AgreementDetailsFields } from './AgreementDetailsFields'
@@ -69,8 +69,8 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
   )
 
   const [previewData, setPreviewData] = useState<AgreementPreviewData | null>(null)
-  const [hasPreviewedOnce, setHasPreviewedOnce] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
 
   const invalidatePreview = () => {
@@ -139,7 +139,7 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
         agreement_details: toAgreementDetailsPayload(agreementDetails),
       })
       setPreviewData(res.data ?? null)
-      setHasPreviewedOnce(true)
+      setIsPreviewModalOpen(true)
     } catch (err: unknown) {
       setPreviewError(
         extractApiErrorMessage(err, 'Unable to generate agreement preview.')
@@ -169,21 +169,23 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
   const activeError = validationError || submitError
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-8">
-      {activeError && <Alert variant="error">{activeError}</Alert>}
+    <>
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
+        {activeError && <Alert variant="error">{activeError}</Alert>}
+        {previewError && <Alert variant="error">{previewError}</Alert>}
 
       {/* Unified Form Surface: Tenancy Terms + Agreement Details */}
-      <div className="rounded-xl border border-[#E5E7EB] bg-white divide-y divide-[#E5E7EB]">
+      <div className="rounded-xl border border-[#D1D5DB] bg-white divide-y divide-[#E5E7EB]">
         {/* Section 1 — Tenancy Terms */}
-        <section className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
-          <div className="lg:col-span-4 space-y-1">
+        <section className="p-5 sm:p-6 space-y-5">
+          <div className="border-b border-[#E5E7EB] pb-3">
             <h2 className="text-base font-medium text-[#111827]">Tenancy Terms</h2>
-            <p className="text-xs text-[#6B7280] leading-relaxed">
+            <p className="text-xs text-[#6B7280] mt-0.5">
               Lease dates, monthly rent, security deposit, and payment schedule.
             </p>
           </div>
 
-          <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4">
             <Input
               id="proposal-start-date"
               type="date"
@@ -255,7 +257,7 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
               disabled={isBusy}
             />
 
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-3">
               <Textarea
                 id="proposal-notes"
                 label="Agreement Notes (Optional)"
@@ -273,15 +275,15 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
         </section>
 
         {/* Section 2 — Agreement Details */}
-        <section className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
-          <div className="lg:col-span-4 space-y-1">
+        <section className="p-5 sm:p-6 space-y-5">
+          <div className="border-b border-[#E5E7EB] pb-3">
             <h2 className="text-base font-medium text-[#111827]">Agreement Details</h2>
-            <p className="text-xs text-[#6B7280] leading-relaxed">
+            <p className="text-xs text-[#6B7280] mt-0.5">
               Optional party addresses, notice and lock-in periods, responsibilities, jurisdiction, and custom clauses.
             </p>
           </div>
 
-          <div className="lg:col-span-8">
+          <div>
             <AgreementDetailsFields
               values={agreementDetails}
               onChange={(next) => {
@@ -300,101 +302,100 @@ export const TenancyProposalForm: React.FC<TenancyProposalFormProps> = ({
             />
           </div>
         </section>
-      </div>
 
-      {/* Section 3 — Rental Agreement Document */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 px-0.5">
-          <div>
-            <h2 className="text-base font-medium text-[#111827]">
-              Rental Agreement
-            </h2>
-            <p className="text-xs text-[#6B7280] mt-0.5">
-              {previewData
-                ? `Server-generated agreement preview · Version ${previewData.version}`
-                : hasPreviewedOnce
-                  ? 'Inputs changed since the last preview. Refresh to review the updated agreement.'
-                  : 'Generate the server-side rental agreement to review the complete document.'}
-            </p>
+        {/* Form Footer / Actions */}
+        <div className="bg-[#F9FAFB] px-5 sm:px-6 py-4 rounded-b-xl flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isBusy}
+              className="inline-flex items-center justify-center rounded-xl border border-[#D1D5DB] bg-white px-5 py-2.5 text-sm font-medium text-[#374151] hover:bg-[#F3F4F6] hover:border-[#9CA3AF] hover:text-[#111827] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              Cancel
+            </button>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => void handlePreview()}
+              isLoading={previewMutation.isPending}
+              loadingText="Generating Preview..."
+              disabled={isBusy}
+              className="rounded-xl px-5 py-2.5 font-medium"
+            >
+              Preview Agreement
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              loadingText={loadingText}
+              disabled={isBusy}
+              className="rounded-xl px-6 py-2.5 font-medium shadow-sm"
+            >
+              {submitLabel}
+            </Button>
           </div>
-          {previewData ? (
-            <span className="text-xs font-medium text-[#408A71]">
-              Preview current
-            </span>
-          ) : hasPreviewedOnce ? (
-            <span className="text-xs font-medium text-amber-700">
-              Refresh required
-            </span>
-          ) : null}
         </div>
+      </div>
+    </form>
 
-        {previewError && <Alert variant="error">{previewError}</Alert>}
+    <Modal
+      open={isPreviewModalOpen && Boolean(previewData)}
+      onClose={() => setIsPreviewModalOpen(false)}
+      title={
+        previewData
+          ? `Rental Agreement Preview · Version ${previewData.version}`
+          : 'Rental Agreement Preview'
+      }
+      size="xl"
+    >
+      {previewData && (
+        <div className="space-y-4">
+          {previewData.missing_fields.length > 0 && (
+            <Alert variant="info" title="Optional agreement details not provided">
+              The agreement can still be sent, though the following optional details are currently blank:{' '}
+              {previewData.missing_fields.join(', ')}.
+            </Alert>
+          )}
 
-        {previewData && previewData.missing_fields.length > 0 && (
-          <Alert variant="info" title="Optional agreement details not provided">
-            The agreement can still be sent, though the following optional details are currently blank:{' '}
-            {previewData.missing_fields.join(', ')}.
-          </Alert>
-        )}
-
-        {previewData ? (
           <RentalAgreementDocument
             snapshot={previewData.agreement_snapshot}
             agreementHtml={previewData.agreement_html}
           />
-        ) : (
-          !previewError && (
-            <div className="rounded-xl border border-dashed border-[#D1D5DB] bg-[#FAFAFA] px-6 py-10 text-center text-xs sm:text-sm text-[#6B7280]">
-              {hasPreviewedOnce
-                ? 'Your edits invalidated the previous preview. Click "Preview Agreement" below to regenerate the document.'
-                : 'Click "Preview Agreement" below to generate and review the complete rental agreement.'}
-            </div>
-          )
-        )}
-      </section>
 
-      {/* Footer / Submission */}
-      <div className="border-t border-[#E5E7EB] pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <p className="text-xs text-[#6B7280]">
-          {previewData
-            ? 'Review the agreement above, then submit the proposal to the tenant.'
-            : 'Preview the agreement above before submitting, or submit directly to generate it on the server.'}
-        </p>
-
-        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onCancel}
-            disabled={isBusy}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void handlePreview()}
-            isLoading={previewMutation.isPending}
-            loadingText="Generating Preview..."
-            disabled={isBusy}
-          >
-            Preview Agreement
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            isLoading={isSubmitting}
-            loadingText={loadingText}
-            disabled={isBusy}
-          >
-            {submitLabel}
-          </Button>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => setIsPreviewModalOpen(false)}
+            >
+              Close
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              loadingText={loadingText}
+              disabled={isBusy}
+              onClick={() => {
+                setIsPreviewModalOpen(false)
+                void handleSubmit({
+                  preventDefault: () => {},
+                } as React.FormEvent)
+              }}
+            >
+              {submitLabel}
+            </Button>
+          </div>
         </div>
-      </div>
-    </form>
+      )}
+    </Modal>
+  </>
   )
 }
 

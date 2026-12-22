@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { listingService } from '../../services/listing.service'
 import { useAuth } from '../../hooks/useAuth'
+import { useInitiateConversation } from '../../hooks/useChat'
 import { useOwnedPropertyIds } from '../../hooks/useOwnedPropertyIds'
 import { useMyApplications } from '../../hooks/useTenantWorkspace'
+import { Avatar, Spinner, useToast } from '../../components/ui'
 import { Badge } from '../../components/ui/badge'
 import { getApplicationStatusMeta, isActiveApplicationStatus } from '../../utils/application'
 import LandingHeader from './components/LandingHeader'
@@ -47,6 +49,9 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
   const { isAuthenticated, user } = useAuth()
   const ownedPropertyIds = useOwnedPropertyIds()
   const { data: myApplicationsData } = useMyApplications({ page: 1, page_size: 100 })
+  const initiateConversation = useInitiateConversation()
+  const { toast } = useToast()
+  const initiatingChatRef = useRef(false)
 
   // Gallery Modal & Lightbox state
   const [lightboxOpen, setLightboxOpen] = useState(false)
@@ -121,6 +126,36 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
       return
     }
     navigate(applyPath)
+  }
+
+  const handleMessageOwner = async () => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: location } })
+      return
+    }
+    if (!listing?.property_id || initiateConversation.isPending || initiatingChatRef.current) {
+      return
+    }
+    initiatingChatRef.current = true
+    try {
+      const response = await initiateConversation.mutateAsync({
+        property_id: listing.property_id,
+      })
+      const conversationId = response.data?.id
+      if (!conversationId) {
+        toast.error('Unable to open conversation. Please try again.')
+        return
+      }
+      const targetMessagesBase =
+        user?.is_owner && !user?.is_tenant
+          ? '/app/owner/messages'
+          : '/app/tenant/messages'
+      navigate(`${targetMessagesBase}/${conversationId}`)
+    } catch {
+      toast.error('Unable to start conversation right now. Please try again.')
+    } finally {
+      initiatingChatRef.current = false
+    }
   }
 
   const isOwnProperty = Boolean(
@@ -450,7 +485,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
   )
 
   return (
-    <div className={isTenantWorkspace ? 'pb-10 font-sans' : 'min-h-screen bg-[#FDFEFE] flex flex-col font-sans'}>
+    <div className={isTenantWorkspace ? 'pb-10 font-sans' : 'min-h-screen bg-white flex flex-col font-sans'}>
       {!isTenantWorkspace && <LandingHeader activeNav="properties" />}
 
       <main
@@ -520,7 +555,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                     alt={listing.title || prop?.title || 'Property Main View'}
                     className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
+                  <div className="pointer-events-none absolute inset-0 rounded-2xl bg-black/0 ring-1 ring-inset ring-black/10 group-hover:bg-black/10 transition-colors" />
                 </div>
 
                 {/* Supporting Images */}
@@ -539,7 +574,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                         alt="Property View 2"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
-                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
+                      <div className="pointer-events-none absolute inset-0 rounded-xl bg-black/0 ring-1 ring-inset ring-black/10 group-hover:bg-black/10 transition-colors" />
                     </div>
 
                     {img3 && (
@@ -557,13 +592,13 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                         {remainingCount > 0 ? (
-                          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center group-hover:bg-black/60 transition-colors">
+                          <div className="absolute inset-0 rounded-xl bg-black/50 ring-1 ring-inset ring-black/10 backdrop-blur-[2px] flex items-center justify-center group-hover:bg-black/60 transition-colors">
                             <span className="text-white text-xs sm:text-sm md:text-base font-bold tracking-wide flex items-center gap-1">
                               +{remainingCount} Photos
                             </span>
                           </div>
                         ) : (
-                          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="pointer-events-none absolute inset-0 rounded-xl bg-black/0 ring-1 ring-inset ring-black/10 group-hover:bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                             <span className="px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] sm:text-xs font-semibold">
                               View Gallery
                             </span>
@@ -591,7 +626,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
 
           {/* Right Column: Property Summary & Pricing Card (~40%) */}
           <div className="md:col-span-5">
-            <div className="bg-white rounded-2xl border border-gray-200/80 shadow-xs p-5 sm:p-6 lg:p-7 space-y-4 sm:space-y-5">
+            <div className="bg-white rounded-2xl border border-[#D1D5DB]/80 shadow-[0_4px_16px_rgba(17,24,39,0.06)] p-5 sm:p-6 lg:p-7 space-y-4 sm:space-y-5">
               {/* Ownership Badge (visible only to authenticated owner of this property) */}
               {isOwnProperty && (
                 <div>
@@ -737,7 +772,38 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                       </div>
                     )}
 
-                    {/* Secondary Action: Save Property */}
+                    {/* Secondary Action: Message Owner */}
+                    {isListingEligibleForApplications && (
+                      <button
+                        type="button"
+                        onClick={() => void handleMessageOwner()}
+                        disabled={initiateConversation.isPending}
+                        className="w-full py-2.5 sm:py-3 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99] border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-[#111827] disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {initiateConversation.isPending ? (
+                          <Spinner size="sm" />
+                        ) : (
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            className="w-4 h-4 text-[#111827] shrink-0"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                          </svg>
+                        )}
+                        <span>
+                          {initiateConversation.isPending ? 'Opening Chat...' : 'Message Owner'}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Tertiary Action: Save Property */}
                     <button
                       type="button"
                       onClick={handleSaveToggle}
@@ -745,7 +811,7 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
                       className={`w-full py-2.5 sm:py-3 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99] ${
                         isSaved
                           ? 'border border-[#408A71] bg-[#ECF5F2] text-[#408A71]'
-                          : 'border border-gray-200 bg-white hover:bg-gray-50 text-[#111827]'
+                          : 'border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-[#111827]'
                       }`}
                     >
                       <svg
@@ -782,13 +848,12 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
 
               {/* Owner Profile Card (Actual API Data Only) */}
               <div className="flex items-center gap-3 pt-0.5">
-                <div className="w-10 h-10 rounded-full overflow-hidden bg-[#ECF5F2] text-[#408A71] font-bold text-sm flex items-center justify-center shrink-0 border border-gray-100">
-                  {ownerAvatar ? (
-                    <img src={getMediaUrl(ownerAvatar)} alt={ownerName} className="w-full h-full object-cover" />
-                  ) : (
-                    <span>{ownerName.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
+                <Avatar
+                  src={getMediaUrl(ownerAvatar) || undefined}
+                  name={ownerName}
+                  size="md"
+                  className="shrink-0 border border-gray-100"
+                />
                 <div>
                   <div className="text-sm font-bold text-[#111827]">
                     {ownerName}
@@ -801,24 +866,26 @@ export const PublicPropertyDetailPage: React.FC<PublicPropertyDetailPageProps> =
         </div>
 
         {/* 3. Content Below Top Section: Description, More Details, Amenities */}
-        <div className="space-y-10 border-t border-gray-100 pt-10">
+        <div className="space-y-8 border-t border-[#D1D5DB] pt-8">
           {/* Property Description */}
           <section className="space-y-3">
             <h2 className="text-xl font-bold text-[#111827]">Property Description</h2>
-            {actualDescription ? (
-              <div className="text-sm sm:text-base text-[#4B5563] leading-relaxed whitespace-pre-line max-w-4xl">
-                {actualDescription}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400 italic">No description provided for this property.</p>
-            )}
+            <div className="bg-white rounded-2xl border border-[#D1D5DB] p-5 sm:p-6 max-w-4xl">
+              {actualDescription ? (
+                <div className="text-sm sm:text-base text-[#4B5563] leading-relaxed whitespace-pre-line">
+                  {actualDescription}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400 italic">No description provided for this property.</p>
+              )}
+            </div>
           </section>
 
           {/* More Details Section (Strictly actual data) */}
           {(listing.published_at || listing.created_at || prop?.parking_details || prop?.category) && (
             <section className="space-y-3">
               <h2 className="text-xl font-bold text-[#111827]">More Details</h2>
-              <div className="bg-[#FAFCFB] rounded-2xl border border-gray-100 p-5 sm:p-6 max-w-4xl">
+              <div className="bg-white rounded-2xl border border-[#D1D5DB] p-5 sm:p-6 max-w-4xl">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
                   <div>
                     <div className="text-xs text-[#6B7280] font-medium">Listing Date</div>

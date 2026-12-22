@@ -8,10 +8,13 @@ import {
   Badge,
   Button,
   EmptyState,
+  Pagination,
   Skeleton,
   useToast,
   type BadgeVariant,
 } from '../../components/ui'
+import { ContextualChatPanel } from '../../components/chat/ContextualChatPanel'
+import { useConversationUnreadCount } from '../../hooks/useChat'
 import {
   useOwnerPayments,
   useOwnerRentCharges,
@@ -69,6 +72,9 @@ export const OwnerTenancyDetailPage: React.FC = () => {
   const [recordInitialAmount, setRecordInitialAmount] = useState<string | undefined>()
   const [recordInitialChargeType, setRecordInitialChargeType] = useState<'rent' | 'security_deposit'>('rent')
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null)
+  const [isChatOpen, setIsChatOpen] = useState(true)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [isHistoryExpanded, setIsHistoryExpanded] = useState(false)
 
   const {
     data: tenancyResponse,
@@ -76,6 +82,13 @@ export const OwnerTenancyDetailPage: React.FC = () => {
     isError,
     refetch,
   } = useOwnerTenancyDetail(tenancyId)
+
+  const chatUnreadCount = useConversationUnreadCount({
+    propertyId: tenancyResponse?.data?.property_id,
+    counterpartId: tenancyResponse?.data?.tenant_id,
+    role: 'owner',
+    enabled: !isChatOpen,
+  })
 
   // Scoped Rent Summary, Charges, Payments & Security Deposits for this tenancy
   const { data: rentSummary } = useOwnerRentSummary(
@@ -148,10 +161,6 @@ export const OwnerTenancyDetailPage: React.FC = () => {
     [tenancy]
   )
   const latestTerms = sortedTermsHistory[0]
-  const acceptedVersionsWithPdf = useMemo(
-    () => sortedTermsHistory.filter((t) => Boolean(t.agreement_document_id)),
-    [sortedTermsHistory]
-  )
 
   const hasMoreDocsThanPage = (documentsData?.count ?? 0) > 100
 
@@ -271,7 +280,6 @@ export const OwnerTenancyDetailPage: React.FC = () => {
   const showFinancialSection = isActive || isEnded
   const showRecordPaymentAction = isActive
   const canUploadDocuments = isConfirmed || isActive
-  const canActivate = isConfirmed
   const canCancel = isPending || isConfirmed || isRejected
   const canEnd = isActive
 
@@ -420,35 +428,44 @@ export const OwnerTenancyDetailPage: React.FC = () => {
       )}
 
       {isConfirmed && (
-        <div className="rounded-xl border border-emerald-200 bg-[#F4FAF7] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-emerald-200 bg-[#F4FAF7] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <p className="text-xs sm:text-sm text-emerald-950 font-medium">
+            <p className="text-sm text-emerald-950 font-medium">
               Agreement Accepted by Tenant
             </p>
             <p className="text-xs text-[#285747] leading-relaxed">
-              Accepted on {formatDateTime(tenancy.tenant_responded_at || tenancy.updated_at)}. Activate the tenancy to record move-in and begin rent billing.
+              Ready for move-in. Activate the tenancy to record occupancy and begin rent billing.
             </p>
           </div>
-          {acceptedVersionsWithPdf[0]?.agreement_document_id && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              isLoading={
-                downloadingAgreementId === acceptedVersionsWithPdf[0].agreement_document_id
-              }
-              loadingText="Downloading..."
-              onClick={() =>
-                void handleDownloadAgreementPdf(
-                  acceptedVersionsWithPdf[0].agreement_document_id!,
-                  acceptedVersionsWithPdf[0].version
-                )
-              }
-              className="shrink-0 border-emerald-300 text-emerald-900 hover:bg-emerald-50"
+              size="md"
+              onClick={() => setLifecycleAction('cancel')}
+              className="px-4 py-2.5 text-sm font-medium border-rose-300 bg-white text-rose-700 hover:bg-rose-50 hover:text-rose-800"
             >
-              Download Agreement PDF
+              Cancel Tenancy
             </Button>
-          )}
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => navigate(`/app/owner/tenancies/${tenancy.id}/edit`)}
+              className="px-4 py-2.5 text-sm font-medium bg-white"
+            >
+              Edit Agreed Terms
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={() => setLifecycleAction('activate')}
+              className="px-5 py-2.5 text-sm font-medium shadow-xs"
+            >
+              Activate Tenancy (Move-in)
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1047,20 +1064,109 @@ export const OwnerTenancyDetailPage: React.FC = () => {
             snapshot={latestTerms.agreement_snapshot}
             agreementHtml={latestTerms.agreement_html}
             acceptedAt={latestTerms.responded_at}
+            footer={
+              isRejected ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-[#6B7280]">
+                    Update the terms to submit a new version, or cancel this proposal.
+                  </p>
+                  <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="md"
+                      onClick={() => setLifecycleAction('cancel')}
+                      className="border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                    >
+                      Cancel Proposal
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      onClick={() => navigate(`/app/owner/tenancies/${tenancy.id}/edit`)}
+                    >
+                      Update Terms &amp; Resubmit
+                    </Button>
+                  </div>
+                </div>
+              ) : undefined
+            }
           />
         )}
 
         {/* Proposal Version History */}
-        {sortedTermsHistory.length > 0 && (
-          <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-medium text-[#111827]">Proposal History</h2>
-              <span className="text-xs text-[#6B7280]">
-                {sortedTermsHistory.length} version{sortedTermsHistory.length === 1 ? '' : 's'}
+        {sortedTermsHistory.length > 0 && (() => {
+          const PROPOSAL_HISTORY_PAGE_SIZE = 5
+          const historyTotalPages = Math.max(
+            1,
+            Math.ceil(sortedTermsHistory.length / PROPOSAL_HISTORY_PAGE_SIZE)
+          )
+          const safeHistoryPage = Math.min(historyPage, historyTotalPages)
+          const paginatedTermsHistory = sortedTermsHistory.slice(
+            (safeHistoryPage - 1) * PROPOSAL_HISTORY_PAGE_SIZE,
+            safeHistoryPage * PROPOSAL_HISTORY_PAGE_SIZE
+          )
+
+          const latestItem = sortedTermsHistory[0]
+          const latestBadgeVariant: BadgeVariant =
+            latestItem.status === 'accepted'
+              ? 'success'
+              : latestItem.status === 'rejected'
+                ? 'danger'
+                : latestItem.status === 'pending'
+                  ? 'warning'
+                  : 'neutral'
+          const latestStatusLabel =
+            latestItem.status === 'accepted'
+              ? 'Accepted'
+              : latestItem.status === 'rejected'
+                ? 'Declined'
+                : latestItem.status === 'pending'
+                  ? 'Pending Review'
+                  : 'Superseded'
+
+          return (
+          <section className="rounded-xl border border-[#E5E7EB] bg-white p-5">
+            <button
+              type="button"
+              onClick={() => setIsHistoryExpanded((prev) => !prev)}
+              aria-expanded={isHistoryExpanded}
+              className="w-full flex items-center justify-between gap-3 text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h2 className="text-base font-medium text-[#111827]">Proposal History</h2>
+                <span className="rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563]">
+                  {sortedTermsHistory.length} version{sortedTermsHistory.length === 1 ? '' : 's'}
+                </span>
+                {!isHistoryExpanded && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#6B7280]">
+                    <span>· Latest v{latestItem.version}</span>
+                    <Badge variant={latestBadgeVariant} size="sm">
+                      {latestStatusLabel}
+                    </Badge>
+                  </span>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#4B5563] group-hover:bg-[#F9FAFB] group-hover:text-[#111827] transition-colors shrink-0">
+                <span>{isHistoryExpanded ? 'Hide' : 'Show'}</span>
+                <svg
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                    isHistoryExpanded ? 'rotate-180' : ''
+                  }`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
               </span>
-            </div>
+            </button>
+            {isHistoryExpanded && (
+            <div className="mt-4 pt-3 border-t border-[#F3F4F6] space-y-3">
             <ul className="divide-y divide-[#F3F4F6] text-xs">
-              {sortedTermsHistory.map((item) => {
+              {paginatedTermsHistory.map((item) => {
                 const badgeVariant: BadgeVariant =
                   item.status === 'accepted'
                     ? 'success'
@@ -1125,12 +1231,66 @@ export const OwnerTenancyDetailPage: React.FC = () => {
                 )
               })}
             </ul>
+            {sortedTermsHistory.length > PROPOSAL_HISTORY_PAGE_SIZE && (
+              <div className="pt-3 border-t border-[#F3F4F6]">
+                <Pagination
+                  currentPage={safeHistoryPage}
+                  totalPages={historyTotalPages}
+                  totalItems={sortedTermsHistory.length}
+                  pageSize={PROPOSAL_HISTORY_PAGE_SIZE}
+                  onPageChange={setHistoryPage}
+                />
+              </div>
+            )}
+            </div>
+            )}
           </section>
-        )}
+          )
+        })()}
       </div>
 
-        {/* RIGHT (1fr): stacked lightweight cards */}
+        {/* RIGHT (1fr): contextual chat + stacked lightweight cards */}
         <aside className="lg:col-span-1 space-y-5 min-w-[280px]">
+          {tenancy.tenant_id && (
+            isChatOpen ? (
+              <ContextualChatPanel
+                propertyId={tenancy.property_id}
+                propertyTitle={tenancy.property_title}
+                counterpartId={tenancy.tenant_id}
+                counterpartName={tenancy.tenant_name || 'Tenant'}
+                role="owner"
+                isOpen={isChatOpen}
+                onToggle={() => setIsChatOpen((prev) => !prev)}
+                mode="embedded"
+              />
+            ) : (
+              <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[#111827] truncate">
+                    Chat with {tenancy.tenant_name || 'Tenant'}
+                  </p>
+                  <p className="text-xs text-[#6B7280] truncate">
+                    Messages about this tenancy
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsChatOpen(true)}
+                  className="shrink-0 relative"
+                >
+                  <span>Open Chat</span>
+                  {chatUnreadCount > 0 && (
+                    <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 text-[11px] font-medium leading-none text-white tabular-nums">
+                      {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                    </span>
+                  )}
+                </Button>
+              </div>
+            )
+          )}
+
           {/* Card 1: Rental terms */}
           <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
             <h3 className="text-sm font-medium text-[#111827]">Rental terms</h3>
@@ -1172,62 +1332,7 @@ export const OwnerTenancyDetailPage: React.FC = () => {
             )}
           </div>
 
-          {/* Card 2: Rental Agreement */}
-          {latestTerms && (
-            <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-medium text-[#111827]">Rental Agreement</h3>
-                <span className="text-xs text-[#6B7280]">v{latestTerms.version}</span>
-              </div>
-
-              {acceptedVersionsWithPdf.length > 0 ? (
-                <div className="pt-2 border-t border-[#F3F4F6] space-y-2">
-                  <ul className="divide-y divide-[#F3F4F6] text-xs">
-                    {acceptedVersionsWithPdf.map((item) => (
-                      <li
-                        key={item.id}
-                        className="py-2 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-medium text-[#111827]">
-                            Agreement v{item.version}
-                          </p>
-                          {item.responded_at && (
-                            <p className="text-[11px] text-[#6B7280]">
-                              Accepted {formatDate(item.responded_at)}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={downloadingAgreementId === item.agreement_document_id}
-                          onClick={() =>
-                            void handleDownloadAgreementPdf(
-                              item.agreement_document_id!,
-                              item.version
-                            )
-                          }
-                          className="text-xs font-medium text-[#408A71] hover:text-[#34745C] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          {downloadingAgreementId === item.agreement_document_id
-                            ? 'Downloading...'
-                            : 'Download PDF'}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <p className="text-xs text-[#6B7280]">
-                  {isPending
-                    ? 'Awaiting tenant acceptance to generate final PDF.'
-                    : 'No accepted agreement PDF available.'}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Card 3: Timeline */}
+          {/* Card 2: Timeline */}
           <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3">
             <h3 className="text-sm font-medium text-[#111827]">Timeline</h3>
             <div className="divide-y divide-[#F3F4F6] text-xs">
@@ -1308,27 +1413,31 @@ export const OwnerTenancyDetailPage: React.FC = () => {
           </div>
           )}
 
-          {/* Card 4: Lifecycle Actions (hidden for pending; pending actions live in the header) */}
-          {!isPending && (
+          {/* Card 4: Lifecycle Actions (hidden for pending/confirmed; rejected actions live inside agreement footer) */}
+          {!isPending &&
+            !isConfirmed &&
+            (!isRejected || (!latestTerms?.agreement_snapshot && !latestTerms?.agreement_html)) && (
           <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
             {isRejected ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Button
                   type="button"
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={() => navigate(`/app/owner/tenancies/${tenancy.id}/edit`)}
-                  className="w-full"
+                  className="w-full py-2.5 text-sm font-medium"
                 >
                   Update Terms &amp; Resubmit
                 </Button>
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="md"
                   onClick={() => setLifecycleAction('cancel')}
-                  className="w-full py-2 rounded-lg border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+                  className="w-full py-2.5 text-sm font-medium border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
                 >
                   Cancel Proposal
-                </button>
+                </Button>
               </div>
             ) : canEnd ? (
               <button
@@ -1338,32 +1447,6 @@ export const OwnerTenancyDetailPage: React.FC = () => {
               >
                 Checkout / end tenancy
               </button>
-            ) : canActivate ? (
-              <div className="space-y-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setLifecycleAction('activate')}
-                  className="w-full"
-                >
-                  Activate Tenancy (Move-in)
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/app/owner/tenancies/${tenancy.id}/edit`)}
-                  className="w-full py-2 rounded-lg border border-[#E5E7EB] text-[#4B5563] bg-white hover:bg-[#F9FAFB] text-xs font-medium transition-colors cursor-pointer"
-                >
-                  Edit Agreed Terms
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLifecycleAction('cancel')}
-                  className="w-full py-2 rounded-lg border border-rose-200 text-rose-600 bg-white hover:bg-rose-50 text-xs font-medium transition-colors cursor-pointer"
-                >
-                  Cancel Tenancy
-                </button>
-              </div>
             ) : canCancel ? (
               <button
                 type="button"

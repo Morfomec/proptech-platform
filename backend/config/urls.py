@@ -47,6 +47,9 @@ urlpatterns = [
     #Notification API
     path("api/v1/",include("apps.notifications.urls")),
 
+    # Chat API
+    path("api/v1/", include("apps.chat.urls")),
+
     # Subscriptions API
     path("api/v1/", include("apps.subscriptions.urls")),
 
