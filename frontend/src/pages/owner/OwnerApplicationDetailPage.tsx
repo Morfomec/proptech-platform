@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useOwnerApplicationDetail } from '../../hooks/useOwnerApplications'
 import { useOwnerListings } from '../../hooks/useOwnerListings'
 import { Alert, Badge, Button, Skeleton } from '../../components/ui'
+import { MessageButton } from '../../components/chat/MessageButton'
 import { ApplicationReviewModal } from '../../components/owner/ApplicationReviewModal'
 import {
   formatDateTime,
@@ -149,23 +150,31 @@ export const OwnerApplicationDetailPage: React.FC = () => {
           </p>
         </div>
 
-        {matchedListing?.property_id && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              navigate(`/app/owner/properties/${matchedListing.property_id}`, {
-                state: {
-                  from: `/app/owner/applications/${application.id}`,
-                  fromLabel: 'Applications',
-                },
-              })
-            }
-          >
-            Manage Property
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <MessageButton
+            label="Message Applicant"
+            propertyId={application.property_id || matchedListing?.property_id}
+            participantId={application.applicant}
+            targetWorkspace="owner"
+          />
+          {matchedListing?.property_id && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                navigate(`/app/owner/properties/${matchedListing.property_id}`, {
+                  state: {
+                    from: `/app/owner/applications/${application.id}`,
+                    fromLabel: 'Applications',
+                  },
+                })
+              }
+            >
+              Manage Property
+            </Button>
+          )}
+        </div>
       </section>
 
       {/* 3. Main Content */}

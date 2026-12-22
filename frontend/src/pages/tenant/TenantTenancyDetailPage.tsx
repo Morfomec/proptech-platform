@@ -20,6 +20,8 @@ import {
   Textarea,
   useToast,
 } from '../../components/ui'
+import { ContextualChatPanel } from '../../components/chat/ContextualChatPanel'
+import { useConversationUnreadCount } from '../../hooks/useChat'
 import {
   extractApiErrorMessage,
   formatDate,
@@ -182,6 +184,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [isChatOpen, setIsChatOpen] = useState(true)
 
   const acceptMutation = useAcceptTenancyProposal()
   const rejectMutation = useRejectTenancyProposal()
@@ -215,6 +218,12 @@ export const TenantTenancyDetailPage: React.FC = () => {
   }, [tenancy])
 
   const latestTerms = sortedTermsHistory[0]
+  const chatUnreadCount = useConversationUnreadCount({
+    propertyId: tenancy?.property_id,
+    counterpartId: latestTerms?.agreement_snapshot?.owner?.id,
+    role: 'participant',
+    enabled: !isChatOpen,
+  })
   const acceptedVersionsWithPdf = useMemo(
     () => sortedTermsHistory.filter((t) => Boolean(t.agreement_document_id)),
     [sortedTermsHistory]
@@ -433,7 +442,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
   const endDateStr = tenancy.end_date ? formatDate(tenancy.end_date) : 'Open-ended'
 
   return (
-    <div className={`${showPostProposalSections ? 'max-w-[1200px]' : 'max-w-4xl'} mx-auto space-y-5 pb-10`}>
+    <div className="max-w-[1200px] mx-auto space-y-5 pb-10">
       {/* 1. Breadcrumb: "My Tenancy / {propertyName}" */}
       <nav aria-label="Breadcrumb" className="text-xs sm:text-sm font-normal text-[#6B7280] flex items-center gap-1.5">
         <Link
@@ -499,7 +508,7 @@ export const TenantTenancyDetailPage: React.FC = () => {
 
       {/* 2b. Unified Pending Proposal Review */}
       {tenancy.status === 'pending' && (
-        <section className="space-y-4">
+        <div className="space-y-4">
           <div className="w-full flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 px-0.5">
             <div>
               <h2 className="text-base font-medium text-[#111827]">
@@ -511,39 +520,114 @@ export const TenantTenancyDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {(latestTerms?.agreement_snapshot || latestTerms?.agreement_html) && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          <section className="lg:col-span-2 space-y-4">
+          {(latestTerms?.agreement_snapshot || latestTerms?.agreement_html) ? (
             <RentalAgreementDocument
               snapshot={latestTerms.agreement_snapshot}
               agreementHtml={latestTerms.agreement_html}
               acceptedAt={latestTerms.responded_at}
+              footer={
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-[#6B7280]">
+                    Ready to respond? Accept the terms to confirm this tenancy or reject to request changes.
+                  </p>
+                  <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsRejectModalOpen(true)}
+                      className="border-rose-300 text-rose-700 hover:bg-rose-50"
+                    >
+                      Reject Proposal
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setIsAcceptModalOpen(true)}
+                    >
+                      Accept Terms &amp; Confirm
+                    </Button>
+                  </div>
+                </div>
+              }
             />
+          ) : (
+            <div className="w-full rounded-xl border border-[#E5E7EB] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-[#6B7280]">
+                Ready to respond? Accept the terms to confirm this tenancy or reject to request changes.
+              </p>
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsRejectModalOpen(true)}
+                  className="border-rose-300 text-rose-700 hover:bg-rose-50"
+                >
+                  Reject Proposal
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsAcceptModalOpen(true)}
+                >
+                  Accept Terms &amp; Confirm
+                </Button>
+              </div>
+            </div>
           )}
+        </section>
 
-          <div className="w-full rounded-xl border border-[#E5E7EB] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs text-[#6B7280]">
-              Ready to respond? Accept the terms to confirm this tenancy or reject to request changes.
-            </p>
-            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+        <aside className="lg:col-span-1 space-y-5 min-w-[280px]">
+          {isChatOpen ? (
+            <ContextualChatPanel
+              propertyId={tenancy.property_id}
+              propertyTitle={tenancy.property_title}
+              counterpartId={latestTerms?.agreement_snapshot?.owner?.id ?? ''}
+              counterpartName={
+                latestTerms?.agreement_snapshot?.owner?.full_name ??
+                'Property Owner'
+              }
+              role="participant"
+              isOpen={isChatOpen}
+              onToggle={() => setIsChatOpen((prev) => !prev)}
+              mode="embedded"
+            />
+          ) : (
+            <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[#111827] truncate">
+                  Chat with{' '}
+                  {latestTerms?.agreement_snapshot?.owner?.full_name ??
+                    'Property Owner'}
+                </p>
+                <p className="text-xs text-[#6B7280] truncate">
+                  Messages about this tenancy
+                </p>
+              </div>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsRejectModalOpen(true)}
-                className="border-rose-300 text-rose-700 hover:bg-rose-50"
+                onClick={() => setIsChatOpen(true)}
+                className="shrink-0"
               >
-                Reject Proposal
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => setIsAcceptModalOpen(true)}
-              >
-                Accept Terms &amp; Confirm
+                <span>Open Chat</span>
+                {chatUnreadCount > 0 && (
+                  <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 text-[11px] font-medium leading-none text-white tabular-nums">
+                    {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                  </span>
+                )}
               </Button>
             </div>
-          </div>
-        </section>
+          )}
+        </aside>
+        </div>
+        </div>
       )}
 
       {/* 2c. Rejected Proposal Banner */}
@@ -921,8 +1005,51 @@ export const TenantTenancyDetailPage: React.FC = () => {
           </section>
         </div>
 
-        {/* RIGHT COLUMN (1fr, min 280px, stacked cards) */}
-        <div className="space-y-5">
+        {/* RIGHT COLUMN (1fr, min 280px, contextual chat + stacked cards) */}
+        <div className="space-y-5 min-w-[280px]">
+          {isChatOpen ? (
+            <ContextualChatPanel
+              propertyId={tenancy.property_id}
+              propertyTitle={tenancy.property_title}
+              counterpartId={latestTerms?.agreement_snapshot?.owner?.id ?? ''}
+              counterpartName={
+                latestTerms?.agreement_snapshot?.owner?.full_name ??
+                'Property Owner'
+              }
+              role="participant"
+              isOpen={isChatOpen}
+              onToggle={() => setIsChatOpen((prev) => !prev)}
+              mode="embedded"
+            />
+          ) : (
+            <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[#111827] truncate">
+                  Chat with{' '}
+                  {latestTerms?.agreement_snapshot?.owner?.full_name ??
+                    'Property Owner'}
+                </p>
+                <p className="text-xs text-[#6B7280] truncate">
+                  Messages about this tenancy
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsChatOpen(true)}
+                className="shrink-0"
+              >
+                <span>Open Chat</span>
+                {chatUnreadCount > 0 && (
+                  <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 text-[11px] font-medium leading-none text-white tabular-nums">
+                    {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                  </span>
+                )}
+              </Button>
+            </div>
+          )}
+
           {/* a) "Rental terms" card */}
           <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-1">
             <h2 className="text-base font-medium text-[#111827] mb-2">Rental terms</h2>
