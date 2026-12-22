@@ -10,3 +10,7 @@ google-auth
 requests
 django-unfold==0.110.1
 reportlab
+channels>=4.3,<5.0
+channels-redis>=4.3,<5.0
+daphne>=4.2,<5.0
+redis>=5.0
