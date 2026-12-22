@@ -14,6 +14,7 @@ import TenantTenancyPage from '../pages/tenant/TenantTenancyPage'
 import TenantTenancyDetailPage from '../pages/tenant/TenantTenancyDetailPage'
 import TenantPaymentsPage from '../pages/tenant/TenantPaymentsPage'
 import TenantDocumentsPage from '../pages/tenant/TenantDocumentsPage'
+import TenantMessagesPage from '../pages/tenant/TenantMessagesPage'
 import TenantNotificationsPage from '../pages/tenant/TenantNotificationsPage'
 import OwnerDashboardPage from '../pages/owner/OwnerDashboardPage'
 import OwnerApplicationsPage from '../pages/owner/OwnerApplicationsPage'
@@ -24,6 +25,7 @@ import OwnerTenancyDetailPage from '../pages/owner/OwnerTenancyDetailPage'
 import EditTenancyProposalPage from '../pages/owner/EditTenancyProposalPage'
 import OwnerRentPage from '../pages/owner/OwnerRentPage'
 import OwnerDocumentsPage from '../pages/owner/OwnerDocumentsPage'
+import OwnerMessagesPage from '../pages/owner/OwnerMessagesPage'
 import OwnerNotificationsPage from '../pages/owner/OwnerNotificationsPage'
 import OwnerSubscriptionPage from '../pages/owner/OwnerSubscriptionPage'
 import MyPropertiesPage from '../pages/owner/MyPropertiesPage'
@@ -208,6 +210,14 @@ export const router = createBrowserRouter([
                 element: <EditTenancyProposalPage />,
               },
               {
+                path: 'messages',
+                element: <OwnerMessagesPage />,
+              },
+              {
+                path: 'messages/:conversationId',
+                element: <OwnerMessagesPage />,
+              },
+              {
                 path: 'rent',
                 element: <OwnerRentPage />,
               },
@@ -278,6 +288,14 @@ export const router = createBrowserRouter([
               {
                 path: 'tenancy/:tenancyId',
                 element: <TenantTenancyDetailPage />,
+              },
+              {
+                path: 'messages',
+                element: <TenantMessagesPage />,
+              },
+              {
+                path: 'messages/:conversationId',
+                element: <TenantMessagesPage />,
               },
               {
                 path: 'payments',

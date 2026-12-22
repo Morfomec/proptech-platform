@@ -1,5 +1,7 @@
 import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { useAuth } from '../../hooks/useAuth'
+import { useConversations } from '../../hooks/useChat'
 import { useReceivedApplicationsCount } from '../../hooks/useOwnerApplications'
 import { WorkspaceSwitcher } from '../workspace/WorkspaceSwitcher'
 
@@ -20,9 +22,27 @@ interface NavItem {
 export const OwnerSidebar: React.FC<OwnerSidebarProps> = ({ isOpen, onClose }) => {
   const location = useLocation()
   const currentPath = location.pathname
+  const { user } = useAuth()
   const { data: pendingApplicationsCount = 0 } = useReceivedApplicationsCount(
     'submitted,under_review'
   )
+  const { data: ownerConversationsData } = useConversations({
+    ...(user?.is_tenant ? { role: 'owner' as const } : {}),
+    page: 1,
+    page_size: 50,
+  })
+  const ownerUnreadOnPage = (ownerConversationsData?.results ?? []).reduce(
+    (sum, conv) => sum + conv.unread_count,
+    0
+  )
+  const ownerUnreadBadge =
+    ownerUnreadOnPage > 0
+      ? ownerConversationsData?.next
+        ? `${ownerUnreadOnPage}+`
+        : ownerUnreadOnPage > 99
+          ? '99+'
+          : String(ownerUnreadOnPage)
+      : undefined
 
   const mainNavItems: NavItem[] = [
     {
@@ -125,6 +145,28 @@ export const OwnerSidebar: React.FC<OwnerSidebarProps> = ({ isOpen, onClose }) =
         </svg>
       ),
       isActiveCheck: (p) => p.startsWith('/app/owner/tenancies'),
+    },
+    {
+      label: 'Messages',
+      path: '/app/owner/messages',
+      badge: ownerUnreadBadge,
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      ),
+      isActiveCheck: (p) => p.startsWith('/app/owner/messages'),
     },
     {
       label: 'Rent & Payments',
@@ -284,9 +326,9 @@ export const OwnerSidebar: React.FC<OwnerSidebarProps> = ({ isOpen, onClose }) =
               {item.badge && (
                 <span
                   className={`text-[11px] font-medium min-w-[20px] h-5 inline-flex items-center justify-center px-1.5 rounded-full tabular-nums ${
-                    item.label === 'Notifications'
-                      ? 'bg-[#EF4444] text-white'
-                      : 'bg-[#ECF5F2] text-[#408A71]'
+                    item.label === 'Notifications' || item.label === 'Messages'
+                      ? 'bg-[#DC2626] text-white'
+                      : 'bg-[#408A71] text-white'
                   }`}
                 >
                   {item.badge}

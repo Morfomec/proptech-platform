@@ -13,6 +13,7 @@ import {
 } from '../../utils/notification'
 import type { NotificationItem } from '../../types/notification'
 import { WorkspaceSwitcher } from '../workspace/WorkspaceSwitcher'
+import { HeaderMessagesIcon } from '../chat/HeaderMessagesIcon'
 
 export interface TenantHeaderProps {
   onOpenSidebar: () => void
@@ -346,6 +347,9 @@ export const TenantHeader: React.FC<TenantHeaderProps> = ({ onOpenSidebar }) => 
             </div>
           )}
         </div>
+
+        {/* Messages Icon */}
+        <HeaderMessagesIcon workspace="tenant" className="p-2.5" />
 
         {/* Workspace Switcher (visible only when user has multiple workspaces) */}
         <WorkspaceSwitcher currentWorkspace="tenant" />

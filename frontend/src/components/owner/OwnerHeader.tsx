@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { WorkspaceSwitcher } from '../workspace/WorkspaceSwitcher'
+import { HeaderMessagesIcon } from '../chat/HeaderMessagesIcon'
 import { OwnerNotificationBell } from './OwnerNotificationBell'
 
 export interface OwnerHeaderProps {
@@ -127,6 +128,9 @@ export const OwnerHeader: React.FC<OwnerHeaderProps> = ({ onOpenSidebar }) => {
       <div className="flex items-center gap-3 sm:gap-4 ml-auto">
         {/* Notification Bell Flyout */}
         <OwnerNotificationBell onBeforeOpen={() => setIsDropdownOpen(false)} />
+
+        {/* Messages Icon */}
+        <HeaderMessagesIcon workspace="owner" className="p-2.5" />
 
         {/* Workspace Switcher (shown only when user has multiple authorized workspaces) */}
         <WorkspaceSwitcher currentWorkspace="owner" />
