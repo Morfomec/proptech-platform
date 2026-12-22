@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Alert, Button, ConfirmationDialog, Modal, Textarea, useToast } from '../ui'
+import { Alert, Button, Modal, Textarea, useToast } from '../ui'
 import { useReviewApplication } from '../../hooks/useOwnerApplications'
 import { extractApiErrorMessage } from '../../utils/application'
 import type {
@@ -77,12 +77,10 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
 
   const [reason, setReason] = useState('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [isSecondConfirmOpen, setIsSecondConfirmOpen] = useState(false)
 
   if (!application || !targetStatus) return null
 
   const config = ACTION_CONFIG[targetStatus]
-  const requiresSecondConfirm = targetStatus === 'approved' || targetStatus === 'rejected'
   const propertyTitle =
     application.property_title || application.listing_title || 'this listing'
   const applicantDisplay = application.applicant_name || 'Applicant'
@@ -91,7 +89,6 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
     if (reviewMutation.isPending) return
     setReason('')
     setErrorMsg(null)
-    setIsSecondConfirmOpen(false)
     onClose()
   }
 
@@ -115,11 +112,9 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
         variant: 'success',
       })
       setReason('')
-      setIsSecondConfirmOpen(false)
       onClose()
       onSuccess?.()
     } catch (err: unknown) {
-      setIsSecondConfirmOpen(false)
       setErrorMsg(
         extractApiErrorMessage(err, 'Unable to update application status. Please retry.')
       )
@@ -128,16 +123,10 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
 
   const handleConfirm = async (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (reviewMutation.isPending) return
-    if (requiresSecondConfirm) {
-      setIsSecondConfirmOpen(true)
-      return
-    }
     await executeReview()
   }
 
   return (
-    <>
     <Modal
       open={open}
       onClose={handleClose}
@@ -170,10 +159,10 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
         </div>
       }
     >
-      <form onSubmit={(e) => void handleConfirm(e)} className="space-y-3">
+      <form onSubmit={(e) => void handleConfirm(e)} className="space-y-3.5">
         {errorMsg && <Alert variant="error">{errorMsg}</Alert>}
 
-        <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 space-y-1 text-xs">
+        <div className="rounded-xl border border-[#D1D5DB] bg-[#F9FAFB] px-3.5 py-3 space-y-1.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#6B7280]">Applicant</span>
             <span className="font-medium text-[#111827]">{applicantDisplay}</span>
@@ -206,35 +195,6 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
         </div>
       </form>
     </Modal>
-
-    <ConfirmationDialog
-      open={isSecondConfirmOpen}
-      onClose={() => {
-        if (!reviewMutation.isPending) setIsSecondConfirmOpen(false)
-      }}
-      onConfirm={executeReview}
-      title={
-        targetStatus === 'approved'
-          ? 'Final Confirmation: Approve Application?'
-          : 'Final Confirmation: Reject Application?'
-      }
-      description={
-        targetStatus === 'approved'
-          ? `Are you sure you want to approve ${applicantDisplay}'s application for ${propertyTitle}? This decision is final and notifies the tenant immediately.`
-          : `Are you sure you want to reject ${applicantDisplay}'s application for ${propertyTitle}? Once rejected, it cannot be reopened and the tenant will be notified immediately.`
-      }
-      confirmText={
-        reviewMutation.isPending
-          ? config.loadingText
-          : targetStatus === 'approved'
-            ? 'Yes, Approve Application'
-            : 'Yes, Reject Application'
-      }
-      cancelText="Go Back"
-      variant={targetStatus === 'rejected' ? 'danger' : 'default'}
-      loading={reviewMutation.isPending}
-    />
-    </>
   )
 }
 

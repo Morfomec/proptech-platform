@@ -12,7 +12,7 @@ import AuthFooter from '../components/auth/AuthFooter'
  */
 export const AuthLayout: React.FC = () => {
   return (
-    <div className="flex min-h-[100dvh] lg:h-[100dvh] lg:max-h-[100dvh] w-full bg-[#F9FAFB] text-[#111827] antialiased overflow-x-hidden lg:overflow-hidden">
+    <div className="flex min-h-[100dvh] lg:h-[100dvh] lg:max-h-[100dvh] w-full bg-white text-[#111827] antialiased overflow-x-hidden lg:overflow-hidden">
       {/* Left Photographic Branding Panel (Desktop Only) */}
       <section className="hidden lg:flex lg:w-1/2 relative lg:h-full lg:overflow-hidden">
         <AuthBrandPanel />

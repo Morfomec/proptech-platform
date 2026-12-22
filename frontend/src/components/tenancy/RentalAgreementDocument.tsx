@@ -6,6 +6,7 @@ export interface RentalAgreementDocumentProps {
   snapshot?: AgreementSnapshot | null
   agreementHtml?: string | null
   acceptedAt?: string | null
+  footer?: React.ReactNode
 }
 
 /**
@@ -17,14 +18,22 @@ export const RentalAgreementDocument: React.FC<RentalAgreementDocumentProps> = (
   snapshot,
   agreementHtml,
   acceptedAt,
+  footer,
 }) => {
   if (!snapshot) {
     if (!agreementHtml) return null
     return (
-      <div
-        className="w-full rounded-xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-2xs text-sm text-[#1F2937] leading-relaxed space-y-3 [&_h1]:text-base [&_h1]:font-medium [&_h1]:text-[#111827] [&_h2]:text-sm [&_h2]:font-medium [&_h2]:text-[#111827] [&_h2]:mt-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
-        dangerouslySetInnerHTML={{ __html: agreementHtml }}
-      />
+      <article className="w-full rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
+        <div
+          className="p-6 sm:p-8 text-sm text-[#1F2937] leading-relaxed space-y-3 [&_h1]:text-base [&_h1]:font-medium [&_h1]:text-[#111827] [&_h2]:text-sm [&_h2]:font-medium [&_h2]:text-[#111827] [&_h2]:mt-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+          dangerouslySetInnerHTML={{ __html: agreementHtml }}
+        />
+        {footer && (
+          <div className="border-t border-[#E5E7EB] bg-[#F9FAFB]/60 px-6 sm:px-8 py-4">
+            {footer}
+          </div>
+        )}
+      </article>
     )
   }
 
@@ -75,9 +84,11 @@ export const RentalAgreementDocument: React.FC<RentalAgreementDocumentProps> = (
     clauses.length > 0 ? clausesSectionNumber + 1 : clausesSectionNumber
 
   return (
+    <div className="space-y-2">
     <article
-      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-2xs text-[#1F2937]"
+      className="w-full rounded-xl border border-[#E5E7EB] bg-white shadow-2xs text-[#1F2937] overflow-hidden"
     >
+      <div className="p-6 sm:p-8">
       {/* Document Header */}
       <header className="border-b border-[#E5E7EB] pb-4 mb-6 text-center space-y-1">
         <h3 className="text-base sm:text-lg font-medium tracking-tight text-[#111827] uppercase">
@@ -219,14 +230,27 @@ export const RentalAgreementDocument: React.FC<RentalAgreementDocumentProps> = (
               Pending tenant review and electronic acceptance.
             </p>
           )}
-          {snapshot.electronic_acceptance_notice && (
-            <p className="text-xs text-[#6B7280] leading-relaxed">
-              {snapshot.electronic_acceptance_notice}
-            </p>
-          )}
         </section>
       </div>
+      </div>
+
+      {footer && (
+        <div className="border-t border-[#E5E7EB] bg-[#F9FAFB] px-6 sm:px-8 py-5">
+          {footer}
+        </div>
+      )}
     </article>
+
+    {snapshot.electronic_acceptance_notice && (
+      <p className="px-1 text-left text-[11px] leading-relaxed text-[#6B7280]">
+        <span className="font-medium text-[#4B5563]">Note:</span>{' '}
+        {snapshot.electronic_acceptance_notice.replace(
+          /^Electronic Confirmation Notice:\s*/i,
+          ''
+        )}
+      </p>
+    )}
+    </div>
   )
 }
 

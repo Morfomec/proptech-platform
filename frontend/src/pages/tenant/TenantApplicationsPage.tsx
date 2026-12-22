@@ -386,15 +386,13 @@ export const TenantApplicationsPage: React.FC = () => {
                       </Link>
 
                       {canWithdraw && (
-                        <Button
+                        <button
                           type="button"
-                          variant="outline"
-                          size="sm"
                           onClick={() => setWithdrawTarget(app)}
-                          className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+                          className="py-2.5 px-3.5 rounded-xl border border-red-300 bg-white text-[#DC2626] hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] text-xs sm:text-sm font-medium transition-colors cursor-pointer shrink-0"
                         >
                           Withdraw
-                        </Button>
+                        </button>
                       )}
 
                       {!isActiveApplicationStatus(app.status) &&

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { TenantSidebar } from '../components/tenant/TenantSidebar'
 import { TenantHeader } from '../components/tenant/TenantHeader'
 
@@ -10,9 +10,11 @@ import { TenantHeader } from '../components/tenant/TenantHeader'
  */
 export const TenantWorkspaceLayout: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const location = useLocation()
+  const isFullWidthPage = location.pathname.startsWith('/app/tenant/messages')
 
   return (
-    <div className="min-h-screen bg-[#F9FAFB] text-[#111827] flex flex-col">
+    <div className="min-h-screen bg-white text-[#111827] flex flex-col">
       {/* Sidebar (Desktop persistent + Mobile slide-over) */}
       <TenantSidebar
         isOpen={isSidebarOpen}
@@ -23,7 +25,13 @@ export const TenantWorkspaceLayout: React.FC = () => {
       <div className="flex-1 flex flex-col lg:pl-64">
         <TenantHeader onOpenSidebar={() => setIsSidebarOpen(true)} />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main
+          className={`flex-1 w-full ${
+            isFullWidthPage
+              ? 'p-4 sm:p-5 lg:p-6'
+              : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
+          }`}
+        >
           <Outlet />
         </main>
       </div>
